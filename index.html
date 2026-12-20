@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Blindtest.js — Solo & Multijoueur Supabase</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+  <!-- SDK Supabase JS v2 (UMD) -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- En-tête -->
+    <header class="topbar">
+      <button id="logo-btn" class="brand" type="button" title="Retour à l'accueil">
+        <span class="brand-icon">🎧</span>
+        <span class="brand-name">BLINDTEST<span class="brand-accent">.JS</span></span>
+      </button>
+
+      <div class="topbar-controls">
+        <div class="volume-control" title="Volume audio">
+          <button id="mute-btn" class="icon-btn" type="button" aria-label="Couper ou rétablir le son">🔊</button>
+          <input id="volume-slider" type="range" min="0" max="1" step="0.05" value="0.8" />
+        </div>
+        <div id="streak-badge" class="streak-badge" title="Série de Blindtests du jour">
+          🔥 <span id="streak-count">0</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- ====================================================================
+         ÉCRAN 1 : ACCUEIL (SOLO + MULTIJOUEUR)
+         ==================================================================== -->
+    <main id="home-screen" class="screen active">
+      <section class="hero">
+        <h1>Devine le titre et l'artiste en <span class="highlight">30 secondes</span></h1>
+        <p class="subtitle">Extraits audio Deezer en direct • Solo quotidien ou salons multijoueurs temps réel.</p>
+      </section>
+
+      <!-- Section Multijoueur Supabase -->
+      <section class="mp-banner-card">
+        <div class="mp-banner-header">
+          <div>
+            <span class="card-badge badge-live">⚡ Temps réel · Supabase connecté</span>
+            <h2>Multijoueur entre amis</h2>
+          </div>
+          <button id="toggle-sb-config-btn" class="btn btn-ghost btn-sm" type="button">
+            ⚙️ Clés Supabase
+          </button>
+        </div>
+
+        <!-- Panneau de configuration rapide des clés Supabase -->
+        <div id="sb-config-panel" class="sb-config-panel hidden">
+          <p class="card-hint">
+            Tes clés Supabase par défaut sont déjà configurées. Tu peux les modifier ici si besoin :
+          </p>
+          <div class="sb-config-grid">
+            <input id="sb-url-input" class="text-input" type="text" placeholder="https://xyzcompany.supabase.co" />
+            <input id="sb-key-input" class="text-input" type="text" placeholder="sb_publishable_... ou eyJhbGci..." />
+            <button id="save-sb-config-btn" class="btn btn-primary" type="button">Enregistrer</button>
+          </div>
+          <p id="sb-config-status" class="card-note"></p>
+        </div>
+
+        <div class="mp-setup-grid">
+          <!-- Colonne 1 : Pseudo + Rejoindre -->
+          <div class="mp-box">
+            <label class="field-label" for="mp-pseudo-input">Ton pseudo</label>
+            <input
+              id="mp-pseudo-input"
+              class="text-input"
+              type="text"
+              maxlength="20"
+              placeholder="Ex: Louis, DJ_Breizh..."
+            />
+
+            <label class="field-label mt-12" for="room-code-input">Rejoindre un salon existant</label>
+            <div class="form-row">
+              <input
+                id="room-code-input"
+                class="text-input code-input"
+                type="text"
+                maxlength="6"
+                placeholder="CODE (ex: A7K2)"
+              />
+              <button id="join-room-btn" class="btn btn-secondary" type="button">Rejoindre</button>
+            </div>
+          </div>
+
+          <!-- Colonne 2 : Créer un salon -->
+          <div class="mp-box">
+            <label class="field-label" for="mp-genre-select">Créer un salon privé</label>
+            <select id="mp-genre-select" class="select-input">
+              <option value="0">🌍 Top Hits (Général)</option>
+              <option value="132">🎤 Pop</option>
+              <option value="116">🎧 Rap / Hip-Hop</option>
+              <option value="152">🎸 Rock</option>
+              <option value="113">⚡ Électro / Dance</option>
+              <option value="165">✨ R&amp;B / Soul</option>
+              <option value="french">🇫🇷 Variété &amp; Chanson FR</option>
+              <option value="playlist:16093828583">📼 Classiques avant 2000</option>
+            </select>
+
+            <input
+              id="mp-playlist-input"
+              class="text-input mt-12"
+              type="text"
+              placeholder="Ou lien/ID playlist Deezer (optionnel)"
+            />
+
+            <button id="create-room-btn" class="btn btn-primary mt-12 w-full" type="button">
+              Créer un salon multijoueur
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Modes Solo -->
+      <h3 class="section-divider-title">Modes Solo</h3>
+      <div class="modes-grid">
+        <!-- Mode 1 : Blindtest du jour -->
+        <article class="mode-card featured">
+          <div class="card-badge">📅 Édition du <span id="daily-date-label">--/--/----</span></div>
+          <h2>Blindtest du jour</h2>
+          <p>5 morceaux identiques pour tout le monde aujourd'hui. 1 point pour l'artiste, 1 point pour le titre.</p>
+          <button id="start-daily-btn" class="btn btn-primary" type="button">
+            Jouer le défi du jour
+          </button>
+          <p id="daily-status-note" class="card-note"></p>
+        </article>
+
+        <!-- Mode 2 : Entraînement par genre -->
+        <article class="mode-card">
+          <div class="card-badge">🎲 Mode libre</div>
+          <h2>Entraînement aléatoire</h2>
+          <p>Enchaîne 5 extraits tirés des classements Deezer dans la catégorie de ton choix.</p>
+          <div class="form-row">
+            <select id="genre-select" class="select-input" aria-label="Choisir une catégorie">
+              <option value="0">🌍 Top Hits (Général)</option>
+              <option value="132">🎤 Pop</option>
+              <option value="116">🎧 Rap / Hip-Hop</option>
+              <option value="152">🎸 Rock</option>
+              <option value="113">⚡ Électro / Dance</option>
+              <option value="165">✨ R&amp;B / Soul</option>
+              <option value="french">🇫🇷 Variété &amp; Chanson FR</option>
+              <option value="playlist:16093828583">📼 Classiques avant 2000</option>
+            </select>
+            <button id="start-random-btn" class="btn btn-secondary" type="button">Lancer</button>
+          </div>
+        </article>
+
+        <!-- Mode 3 : Playlist Deezer -->
+        <article class="mode-card">
+          <div class="card-badge">💿 Salon solo</div>
+          <h2>Playlist Deezer</h2>
+          <p>Colle le lien ou l'identifiant d'une playlist Deezer publique pour jouer sur tes propres sons.</p>
+          <div class="form-row">
+            <input
+              id="playlist-input"
+              class="text-input"
+              type="text"
+              placeholder="https://www.deezer.com/fr/playlist/..."
+              aria-label="Lien ou ID de playlist Deezer"
+            />
+            <button id="start-playlist-btn" class="btn btn-secondary" type="button">Jouer</button>
+          </div>
+          <p class="card-hint">Exemple d'ID : <code>908622995</code> (Top France)</p>
+        </article>
+      </div>
+
+      <div id="loading-banner" class="loading-banner hidden" role="status">
+        <span class="spinner"></span>
+        <span id="loading-text">Chargement des extraits depuis Deezer...</span>
+      </div>
+
+      <div id="error-banner" class="error-banner hidden" role="alert"></div>
+    </main>
+
+    <!-- ====================================================================
+         ÉCRAN 2 : SALLE D'ATTENTE MULTIJOUEUR (LOBBY)
+         ==================================================================== -->
+    <section id="lobby-screen" class="screen">
+      <div class="lobby-card">
+        <div class="lobby-top">
+          <div>
+            <span class="card-badge badge-live">🟢 Salon connecté</span>
+            <h2 class="mt-8">Code du salon : <span id="lobby-room-code" class="room-code-display">----</span></h2>
+            <p id="lobby-mode-summary" class="subtitle"></p>
+          </div>
+          <div class="lobby-top-actions">
+            <button id="copy-room-code-btn" class="btn btn-secondary" type="button">📋 Copier le code</button>
+            <button id="leave-room-btn" class="btn btn-ghost" type="button">Quitter</button>
+          </div>
+        </div>
+        <p id="lobby-copy-feedback" class="card-note"></p>
+
+        <!-- Paramètres de partie (gérables par l'hôte, synchronisés en temps réel) -->
+        <div id="lobby-settings-card" class="lobby-settings-card">
+          <div class="lobby-settings-header">
+            <h3>⚙️ Paramètres de la partie</h3>
+            <span id="lobby-settings-role-badge" class="card-badge">👑 Modifiable par l'hôte</span>
+          </div>
+
+          <div class="lobby-settings-grid">
+            <!-- Niveau de difficulté -->
+            <div class="setting-group">
+              <span class="field-label">Niveau de difficulté</span>
+              <div class="segmented-control" role="group" aria-label="Niveau de difficulté">
+                <button
+                  id="diff-hard-btn"
+                  class="segment-btn active"
+                  type="button"
+                  data-difficulty="hard"
+                >
+                  🔥 Difficile
+                  <small>Saisie libre</small>
+                </button>
+                <button
+                  id="diff-easy-btn"
+                  class="segment-btn"
+                  type="button"
+                  data-difficulty="easy"
+                >
+                  🎯 Facile
+                  <small>QCM 4 choix</small>
+                </button>
+              </div>
+            </div>
+
+            <!-- Nombre de chansons -->
+            <div class="setting-group">
+              <label class="field-label" for="lobby-track-count-select">Nombre de chansons</label>
+              <select id="lobby-track-count-select" class="select-input">
+                <option value="3">3 chansons (Express)</option>
+                <option value="5" selected>5 chansons (Classique)</option>
+                <option value="10">10 chansons</option>
+                <option value="15">15 chansons</option>
+                <option value="20">20 chansons</option>
+                <option value="25">25 chansons</option>
+                <option value="30">30 chansons (Marathon)</option>
+              </select>
+            </div>
+
+            <!-- Catégorie / Playlist Deezer -->
+            <div class="setting-group setting-full">
+              <label class="field-label" for="lobby-genre-select">Catégorie ou playlist Deezer</label>
+              <div class="lobby-source-row">
+                <select id="lobby-genre-select" class="select-input">
+                  <option value="0">🌍 Top Hits (Général)</option>
+                  <option value="132">🎤 Pop</option>
+                  <option value="116">🎧 Rap / Hip-Hop</option>
+                  <option value="152">🎸 Rock</option>
+                  <option value="113">⚡ Électro / Dance</option>
+                  <option value="165">✨ R&amp;B / Soul</option>
+                  <option value="french">🇫🇷 Variété &amp; Chanson FR</option>
+                  <option value="playlist:16093828583">📼 Classiques avant 2000</option>
+                </select>
+                <div class="lobby-playlist-wrapper">
+                  <input
+                    id="lobby-playlist-input"
+                    class="text-input"
+                    type="text"
+                    placeholder="Ou lien/ID playlist Deezer perso (optionnel)"
+                  />
+                  <button
+                    id="lobby-clear-playlist-btn"
+                    class="clear-input-btn hidden"
+                    type="button"
+                    title="Retirer la playlist perso"
+                    aria-label="Retirer la playlist perso"
+                  >✕</button>
+                </div>
+              </div>
+              <p id="lobby-source-hint" class="card-hint"></p>
+            </div>
+
+            <!-- Mode "même pièce" -->
+            <div class="setting-group setting-full">
+              <label class="setting-toggle-row" for="lobby-same-room-toggle">
+                <div class="setting-toggle-text">
+                  <span class="setting-toggle-title">📻 Mode « même pièce »</span>
+                  <span class="setting-toggle-desc">
+                    Si tous les joueurs sont ensemble, le son des musiques sort uniquement de l'appareil de l'hôte.
+                  </span>
+                </div>
+                <span class="switch">
+                  <input id="lobby-same-room-toggle" type="checkbox" />
+                  <span class="switch-slider"></span>
+                </span>
+              </label>
+            </div>
+          </div>
+
+          <p id="lobby-settings-summary-line" class="lobby-settings-summary"></p>
+        </div>
+
+        <div class="lobby-players-section">
+          <h3>Joueurs connectés (<span id="lobby-player-count">1</span>)</h3>
+          <div id="lobby-players-list" class="lobby-players-list"></div>
+        </div>
+
+        <div id="lobby-host-controls" class="lobby-footer hidden">
+          <button id="lobby-start-btn" class="btn btn-primary btn-lg" type="button">
+            🚀 Lancer la partie (5 morceaux)
+          </button>
+          <p id="lobby-start-error" class="card-note error-text mt-8"></p>
+        </div>
+
+        <div id="lobby-guest-wait" class="lobby-footer hidden">
+          <p class="subtitle">⏳ En attente que l'hôte lance la partie...</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ====================================================================
+         ÉCRAN 3 : PARTIE EN COURS (SOLO & MULTIJOUEUR)
+         ==================================================================== -->
+    <section id="game-screen" class="screen">
+      <div class="game-header">
+        <div class="round-pill">
+          <span id="game-mode-label">Blindtest du jour</span>
+          <span class="sep">•</span>
+          <span>Morceau <strong id="round-counter">1 / 5</strong></span>
+        </div>
+        <div class="score-pill">
+          Score : <strong id="live-score">0</strong><span id="max-score-wrapper"> / <span id="max-score">10</span></span>
+        </div>
+      </div>
+
+      <div id="game-layout" class="game-layout">
+        <!-- Colonne principale : Lecteur & Saisie / QCM -->
+        <div class="game-main-col">
+          <div class="player-card">
+            <div class="visualizer-wrapper">
+              <div id="equalizer" class="equalizer" aria-hidden="true">
+                <span></span><span></span><span></span><span></span><span></span>
+              </div>
+              <div class="timer-display">
+                <span id="timer-seconds">30</span><small>s</small>
+              </div>
+            </div>
+
+            <div class="progress-track">
+              <div id="progress-fill" class="progress-fill"></div>
+            </div>
+
+            <!-- Indicateur Mode "même pièce" -->
+            <div id="same-room-banner" class="same-room-banner hidden" aria-live="polite">
+              <span id="same-room-banner-text">📻 Mode « même pièce » — écoute la musique sur l'appareil de l'hôte.</span>
+            </div>
+
+            <!-- Badges de validation Artiste / Titre -->
+            <div class="guess-badges">
+              <div id="artist-badge" class="guess-badge pending">
+                <span class="badge-icon">🎤</span>
+                <span id="artist-badge-text">Artiste à trouver</span>
+              </div>
+              <div id="title-badge" class="guess-badge pending">
+                <span class="badge-icon">🎵</span>
+                <span id="title-badge-text">Titre à trouver</span>
+              </div>
+            </div>
+
+            <!-- Bannière d'attente des autres joueurs avec décompte live -->
+            <div id="waiting-players-banner" class="waiting-players-banner hidden" aria-live="polite">
+              <span class="waiting-label" id="waiting-players-text">⏳ En attente des autres joueurs...</span>
+              <span class="waiting-countdown" id="waiting-countdown-badge">30s</span>
+            </div>
+
+            <!-- Mode Difficile (et Solo) : Saisie libre -->
+            <form id="guess-form" class="guess-form" autocomplete="off">
+              <input
+                id="guess-input"
+                class="guess-input"
+                type="text"
+                placeholder="Tape l'artiste, le titre, ou les deux..."
+                spellcheck="false"
+                autofocus
+              />
+              <button id="submit-guess-btn" class="btn btn-primary" type="submit">Valider</button>
+            </form>
+
+            <!-- Mode Facile (Multijoueur) : QCM façon Kahoot (4 artistes + 4 titres) -->
+            <div id="kahoot-choices" class="kahoot-choices hidden">
+              <div class="kahoot-group">
+                <div class="kahoot-group-header">
+                  <span>🎤 Quel est l'artiste ?</span>
+                  <span id="artist-choice-status" class="kahoot-status-pill">1 choix</span>
+                </div>
+                <div id="artist-choices-grid" class="kahoot-grid"></div>
+              </div>
+
+              <div class="kahoot-group">
+                <div class="kahoot-group-header">
+                  <span>🎵 Quel est le titre ?</span>
+                  <span id="title-choice-status" class="kahoot-status-pill">1 choix</span>
+                </div>
+                <div id="title-choices-grid" class="kahoot-grid"></div>
+              </div>
+            </div>
+
+            <div id="feedback-message" class="feedback-message" aria-live="polite"></div>
+
+            <div class="game-actions">
+              <button id="replay-clip-btn" class="btn btn-ghost" type="button">🔊 Relancer le son</button>
+              <button id="skip-btn" class="btn btn-ghost" type="button">Passer ⏭</button>
+            </div>
+          </div>
+
+          <!-- Carte de révélation automatique avec décompte 5, 4, 3, 2, 1 -->
+          <div id="reveal-card" class="reveal-card hidden">
+            <img id="reveal-cover" class="reveal-cover" src="" alt="Pochette d'album" />
+            <div class="reveal-info">
+              <span id="reveal-status" class="reveal-status">Temps écoulé !</span>
+              <h3 id="reveal-title">Titre du morceau</h3>
+              <p id="reveal-artist">Nom de l'artiste</p>
+            </div>
+            <div class="next-countdown-box" aria-live="polite">
+              <span id="next-countdown-label">Prochain titre dans</span>
+              <strong id="next-countdown-number">5</strong>
+            </div>
+          </div>
+        </div>
+
+        <!-- Colonne latérale : Classement en direct (Multijoueur uniquement) -->
+        <aside id="mp-scoreboard-card" class="scoreboard-card hidden">
+          <h3>🏆 Classement en direct</h3>
+          <div id="mp-scoreboard-list" class="scoreboard-list"></div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ====================================================================
+         ÉCRAN 4 : RÉSUMÉ DE FIN DE PARTIE
+         ==================================================================== -->
+    <section id="summary-screen" class="screen">
+      <div class="summary-card">
+        <p id="summary-mode-tag" class="card-badge">Résultats</p>
+        <h2>Partie terminée !</h2>
+        <div id="final-score-box" class="final-score-box">
+          <span id="final-score">0</span><span id="final-max-wrapper" class="final-score-max"> / <span id="final-max-score">10</span></span>
+        </div>
+        <p id="summary-comment" class="subtitle"></p>
+
+        <!-- Podium Multijoueur -->
+        <div id="mp-podium" class="mp-podium hidden"></div>
+
+        <!-- Liste des morceaux joués -->
+        <div id="summary-tracks" class="summary-tracks"></div>
+
+        <div class="summary-actions">
+          <button id="share-btn" class="btn btn-primary" type="button">📋 Copier mon score</button>
+          <button id="mp-replay-lobby-btn" class="btn btn-secondary hidden" type="button">🔄 Retour au salon</button>
+          <button id="back-home-btn" class="btn btn-secondary" type="button">Retour à l'accueil</button>
+        </div>
+        <p id="share-feedback" class="card-note"></p>
+      </div>
+    </section>
+
+    <audio id="audio-player" preload="auto"></audio>
+  </div>
+</body>
+</html>
