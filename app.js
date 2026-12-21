@@ -1783,8 +1783,12 @@ function getPresencePayload() {
     payload.settings = { ...state.mp.settings };
     payload.modeLabel = state.modeLabel;
     payload.isStarted = Boolean(state.mp.isStarted);
+    payload.activePlayerIds = state.mp.isStarted
+      ? [...state.mp.activePlayerIds]
+      : [];
   }
   return payload;
+}
 }
 
 /* --- Gestion de la table Supabase public_rooms (temps réel) --- */
@@ -2254,12 +2258,25 @@ async function joinSupabaseChannel(roomCode, isHost) {
             }
           }
         }
-      } else if (!state.mp.inActiveMatch) {
+         } else if (!state.mp.inActiveMatch) {
         const hostEntry = list.find((p) => p.isHost);
         if (hostEntry) {
+          const waitText = dom.lobbyGuestWait?.querySelector(".subtitle");
           if (hostEntry.isStarted) {
-            handleJoinRejected("started");
-            return;
+            const activeIds = Array.isArray(hostEntry.activePlayerIds)
+              ? hostEntry.activePlayerIds
+              : [];
+            // Si le joueur est déjà retenu par l'hôte, on reste sur le lobby en attendant ROUND_START
+            if (activeIds.includes(state.mp.playerId)) {
+              if (waitText) {
+                waitText.textContent = "⏳ L'hôte prépare les musiques...";
+              }
+            } else {
+              handleJoinRejected("started");
+              return;
+            }
+          } else if (waitText) {
+            waitText.textContent = "⏳ En attente que l'hôte lance la partie...";
           }
           if (hostEntry.settings) {
             state.mp.settings = { ...DEFAULT_MP_SETTINGS, ...hostEntry.settings };
@@ -2543,14 +2560,42 @@ async function hostStartMultiplayerMatch() {
   dom.lobbyStartError.textContent = "";
   dom.lobbyStartBtn.textContent = "Chargement des musiques...";
 
+  // Rafraîchit la présence juste avant le verrouillage (évite de rater un joueur en 4G)
+  if (state.mp.channel) {
+    const presenceState = state.mp.channel.presenceState();
+    const latestList = [];
+    Object.values(presenceState).forEach((entries) => {
+      if (entries && entries.length > 0) latestList.push(entries[0]);
+    });
+    latestList.sort(
+      (a, b) => a.joinedAt - b.joinedAt || String(a.playerId).localeCompare(String(b.playerId))
+    );
+    const presentIds = new Set(latestList.map((p) => p.playerId));
+    for (const id of [...state.mp.acceptedPlayerIds]) {
+      if (id !== state.mp.playerId && !presentIds.has(id)) {
+        state.mp.acceptedPlayerIds.delete(id);
+      }
+    }
+    const maxPlayers = clampMaxPlayers(state.mp.settings.maxPlayers);
+    for (const p of latestList) {
+      if (state.mp.acceptedPlayerIds.has(p.playerId)) continue;
+      if (state.mp.acceptedPlayerIds.size < maxPlayers) {
+        state.mp.acceptedPlayerIds.add(p.playerId);
+      }
+    }
+    state.mp.players = latestList;
+  }
+
   // Verrouille immédiatement l'accès pour que personne n'entre pendant le chargement
   const lobbyPlayers = getLobbyAcceptedPlayers();
   state.mp.isStarted = true;
   state.mp.inActiveMatch = true;
   state.mp.activePlayerIds = new Set(lobbyPlayers.map((p) => p.playerId));
+  state.mp.activePlayerIds.add(state.mp.playerId);
   if (state.mp.channel) {
     state.mp.channel.track(getPresencePayload()).catch(() => {});
   }
+
   if (state.mp.settings.isPublic) {
     await hostSyncPublicRoomRecord("started").catch(() => {});
   }
