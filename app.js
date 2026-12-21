@@ -1789,7 +1789,6 @@ function getPresencePayload() {
   }
   return payload;
 }
-}
 
 /* --- Gestion de la table Supabase public_rooms (temps réel) --- */
 function stopHostPublicHeartbeat() {
