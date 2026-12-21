@@ -209,21 +209,6 @@ body {
   color: #6ee7b7 !important;
 }
 
-.sb-config-panel {
-  background: rgba(0, 0, 0, 0.28);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  padding: 16px;
-  margin-bottom: 18px;
-}
-
-.sb-config-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr auto;
-  gap: 10px;
-  margin-top: 10px;
-}
-
 .mp-setup-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1359,7 +1344,6 @@ body {
     grid-template-columns: 1fr;
   }
   .mp-setup-grid,
-  .sb-config-grid,
   .lobby-settings-grid,
   .lobby-source-row {
     grid-template-columns: 1fr;
@@ -1372,4 +1356,327 @@ body {
   .guess-form { flex-direction: column; }
   .kahoot-grid { grid-template-columns: 1fr; }
   .kahoot-btn { min-height: 52px; }
+}
+
+/* ==========================================================================
+   Curseur limite de joueurs, salons publics & classement du jour
+   ========================================================================== */
+.range-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.range-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.range-header .field-label {
+  margin-bottom: 0;
+}
+
+.range-value-badge {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #ddd6fe;
+  background: rgba(124, 92, 255, 0.2);
+  border: 1px solid rgba(124, 92, 255, 0.45);
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+}
+
+.range-slider {
+  width: 100%;
+  accent-color: var(--accent-primary);
+  cursor: pointer;
+  height: 6px;
+}
+
+.range-slider:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.range-ticks {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+/* Badges Privé / Public dans le lobby */
+.badge-private {
+  background: rgba(124, 92, 255, 0.18) !important;
+  color: #c4b5fd !important;
+}
+
+.badge-public {
+  background: rgba(56, 189, 248, 0.18) !important;
+  color: #7dd3fc !important;
+}
+
+/* Liste des parties publiques ouvertes */
+.public-rooms-section {
+  margin-top: 22px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.public-rooms-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.public-rooms-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.public-rooms-title-row h3 {
+  font-size: 1.04rem;
+  font-weight: 800;
+}
+
+.room-count-pill {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+  font-size: 0.78rem;
+  font-weight: 800;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+}
+
+.public-rooms-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.public-rooms-empty {
+  background: rgba(13, 19, 34, 0.55);
+  border: 1px dashed var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 18px;
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+}
+
+.public-room-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  background: rgba(13, 19, 34, 0.8);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  transition: border-color 0.16s ease, transform 0.16s ease;
+}
+
+.public-room-row:hover {
+  border-color: rgba(56, 189, 248, 0.45);
+  transform: translateY(-1px);
+}
+
+.public-room-info {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.public-room-title {
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.public-room-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.room-meta-pill {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.06);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.public-room-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.room-occupancy-pill {
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: #86efac;
+  background: rgba(34, 197, 94, 0.14);
+  border: 1px solid rgba(34, 197, 94, 0.35);
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+}
+
+.room-occupancy-pill.is-full {
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(239, 68, 68, 0.35);
+}
+
+/* Classement du Blindtest du jour */
+.daily-leaderboard-card {
+  margin-top: 22px;
+  background: var(--bg-card);
+  border: 1px solid rgba(245, 158, 11, 0.32);
+  border-radius: var(--radius-lg);
+  padding: 22px 24px;
+  box-shadow: var(--shadow-card);
+}
+
+.daily-lb-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.daily-lb-header h3 {
+  font-size: 1.08rem;
+  font-weight: 800;
+}
+
+.daily-lb-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.daily-lb-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 10px 14px;
+  font-size: 0.92rem;
+}
+
+.daily-lb-row.rank-1 {
+  border-color: rgba(250, 204, 21, 0.55);
+  background: rgba(250, 204, 21, 0.09);
+}
+
+.daily-lb-row.rank-2 {
+  border-color: rgba(203, 213, 225, 0.45);
+  background: rgba(203, 213, 225, 0.06);
+}
+
+.daily-lb-row.rank-3 {
+  border-color: rgba(217, 119, 6, 0.45);
+  background: rgba(217, 119, 6, 0.07);
+}
+
+.daily-lb-row.is-me {
+  box-shadow: inset 0 0 0 1px rgba(124, 92, 255, 0.75);
+}
+
+.daily-lb-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.daily-lb-rank {
+  min-width: 30px;
+  font-weight: 800;
+  color: var(--text-secondary);
+}
+
+.daily-lb-name {
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.daily-lb-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.daily-lb-time {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.daily-lb-score {
+  font-weight: 800;
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.14);
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+}
+
+.daily-lb-me-footer {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border-subtle);
+}
+
+.summary-daily-lb {
+  margin: 22px auto 0;
+  max-width: 580px;
+  text-align: left;
+  background: rgba(13, 19, 34, 0.65);
+  border: 1px solid rgba(245, 158, 11, 0.32);
+  border-radius: var(--radius-md);
+  padding: 16px 18px;
+}
+
+.summary-daily-lb h3 {
+  font-size: 1rem;
+  font-weight: 800;
+  margin-bottom: 4px;
+}
+
+@media (max-width: 600px) {
+  .public-room-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .public-room-actions {
+    justify-content: space-between;
+  }
 }

@@ -46,28 +46,12 @@
         <div class="mp-banner-header">
           <div>
             <span class="card-badge badge-live">⚡ Temps réel · Supabase connecté</span>
-            <h2>Multijoueur entre amis</h2>
+            <h2>Multijoueur entre amis ou en public</h2>
           </div>
-          <button id="toggle-sb-config-btn" class="btn btn-ghost btn-sm" type="button">
-            ⚙️ Clés Supabase
-          </button>
-        </div>
-
-        <!-- Panneau de configuration rapide des clés Supabase -->
-        <div id="sb-config-panel" class="sb-config-panel hidden">
-          <p class="card-hint">
-            Tes clés Supabase par défaut sont déjà configurées. Tu peux les modifier ici si besoin :
-          </p>
-          <div class="sb-config-grid">
-            <input id="sb-url-input" class="text-input" type="text" placeholder="https://xyzcompany.supabase.co" />
-            <input id="sb-key-input" class="text-input" type="text" placeholder="sb_publishable_... ou eyJhbGci..." />
-            <button id="save-sb-config-btn" class="btn btn-primary" type="button">Enregistrer</button>
-          </div>
-          <p id="sb-config-status" class="card-note"></p>
         </div>
 
         <div class="mp-setup-grid">
-          <!-- Colonne 1 : Pseudo + Rejoindre -->
+          <!-- Colonne 1 : Pseudo + Rejoindre par code -->
           <div class="mp-box">
             <label class="field-label" for="mp-pseudo-input">Ton pseudo</label>
             <input
@@ -78,7 +62,7 @@
               placeholder="Ex: Louis, DJ_Breizh..."
             />
 
-            <label class="field-label mt-12" for="room-code-input">Rejoindre un salon existant</label>
+            <label class="field-label mt-12" for="room-code-input">Rejoindre un salon privé (avec code)</label>
             <div class="form-row">
               <input
                 id="room-code-input"
@@ -91,9 +75,51 @@
             </div>
           </div>
 
-          <!-- Colonne 2 : Créer un salon -->
+          <!-- Colonne 2 : Créer un salon (Privé ou Public + limite joueurs) -->
           <div class="mp-box">
-            <label class="field-label" for="mp-genre-select">Créer un salon privé</label>
+            <span class="field-label">Visibilité du salon</span>
+            <div class="segmented-control" role="group" aria-label="Visibilité du salon">
+              <button
+                id="vis-private-btn"
+                class="segment-btn active"
+                type="button"
+                data-visibility="private"
+              >
+                🔒 Privée
+                <small>Avec code</small>
+              </button>
+              <button
+                id="vis-public-btn"
+                class="segment-btn"
+                type="button"
+                data-visibility="public"
+              >
+                🌍 Publique
+                <small>Sans code</small>
+              </button>
+            </div>
+
+            <div class="range-group mt-12">
+              <div class="range-header">
+                <label class="field-label" for="mp-max-players-input">Limite de joueurs</label>
+                <span class="range-value-badge"><strong id="mp-max-players-value">5</strong> joueurs</span>
+              </div>
+              <input
+                id="mp-max-players-input"
+                class="range-slider"
+                type="range"
+                min="2"
+                max="20"
+                step="1"
+                value="5"
+              />
+              <div class="range-ticks">
+                <span>2</span>
+                <span>20</span>
+              </div>
+            </div>
+
+            <label class="field-label mt-12" for="mp-genre-select">Catégorie musicale</label>
             <select id="mp-genre-select" class="select-input">
               <option value="0">🌍 Top Hits (Général)</option>
               <option value="132">🎤 Pop</option>
@@ -113,9 +139,25 @@
             />
 
             <button id="create-room-btn" class="btn btn-primary mt-12 w-full" type="button">
-              Créer un salon multijoueur
+              Créer un salon privé
             </button>
           </div>
+        </div>
+
+        <!-- Liste des parties publiques ouvertes en temps réel -->
+        <div class="public-rooms-section">
+          <div class="public-rooms-header">
+            <div class="public-rooms-title-row">
+              <h3>🌍 Parties publiques ouvertes</h3>
+              <span class="card-badge badge-live">En temps réel</span>
+              <span id="public-rooms-count" class="room-count-pill">0</span>
+            </div>
+            <button id="refresh-public-rooms-btn" class="btn btn-ghost btn-sm" type="button" title="Rafraîchir la liste">
+              ↻ Actualiser
+            </button>
+          </div>
+          <p id="public-rooms-status" class="card-hint"></p>
+          <div id="public-rooms-list" class="public-rooms-list"></div>
         </div>
       </section>
 
@@ -131,6 +173,7 @@
             Jouer le défi du jour
           </button>
           <p id="daily-status-note" class="card-note"></p>
+          <p class="card-hint">Classé sous : <strong id="daily-pseudo-preview">Pseudo auto</strong> (modifiable en haut)</p>
         </article>
 
         <!-- Mode 2 : Entraînement par genre -->
@@ -172,6 +215,24 @@
         </article>
       </div>
 
+      <!-- Classement du Blindtest du jour -->
+      <section id="daily-leaderboard-section" class="daily-leaderboard-card">
+        <div class="daily-lb-header">
+          <div>
+            <h3>🏆 Meilleurs scores du jour (<span id="daily-leaderboard-date">--/--/----</span>)</h3>
+            <p class="card-hint">
+              Réinitialisation à minuit (heure de Paris) • <span id="daily-reset-countdown">--</span>
+            </p>
+          </div>
+          <button id="refresh-daily-lb-btn" class="btn btn-ghost btn-sm" type="button">
+            ↻ Actualiser
+          </button>
+        </div>
+        <p id="daily-leaderboard-status" class="card-hint"></p>
+        <div id="daily-leaderboard-list" class="daily-lb-list"></div>
+        <div id="daily-leaderboard-me" class="daily-lb-me-footer hidden"></div>
+      </section>
+
       <div id="loading-banner" class="loading-banner hidden" role="status">
         <span class="spinner"></span>
         <span id="loading-text">Chargement des extraits depuis Deezer...</span>
@@ -187,8 +248,11 @@
       <div class="lobby-card">
         <div class="lobby-top">
           <div>
-            <span class="card-badge badge-live">🟢 Salon connecté</span>
-            <h2 class="mt-8">Code du salon : <span id="lobby-room-code" class="room-code-display">----</span></h2>
+            <span id="lobby-visibility-badge" class="card-badge badge-private">🔒 Salon privé · Code requis</span>
+            <h2 id="lobby-title-heading" class="mt-8">
+              <span id="lobby-title-prefix">Code du salon :</span>
+              <span id="lobby-room-code" class="room-code-display">----</span>
+            </h2>
             <p id="lobby-mode-summary" class="subtitle"></p>
           </div>
           <div class="lobby-top-actions">
@@ -206,6 +270,53 @@
           </div>
 
           <div class="lobby-settings-grid">
+            <!-- Visibilité du salon -->
+            <div class="setting-group">
+              <span class="field-label">Visibilité du salon</span>
+              <div class="segmented-control" role="group" aria-label="Visibilité du salon">
+                <button
+                  id="lobby-vis-private-btn"
+                  class="segment-btn active"
+                  type="button"
+                  data-lobby-visibility="private"
+                >
+                  🔒 Privée
+                  <small>Code requis</small>
+                </button>
+                <button
+                  id="lobby-vis-public-btn"
+                  class="segment-btn"
+                  type="button"
+                  data-lobby-visibility="public"
+                >
+                  🌍 Publique
+                  <small>Liste ouverte</small>
+                </button>
+              </div>
+            </div>
+
+            <!-- Limite de joueurs -->
+            <div class="setting-group">
+              <div class="range-header">
+                <label class="field-label" for="lobby-max-players-input">Limite de joueurs</label>
+                <span class="range-value-badge"><strong id="lobby-max-players-value">5</strong> joueurs</span>
+              </div>
+              <input
+                id="lobby-max-players-input"
+                class="range-slider"
+                type="range"
+                min="2"
+                max="20"
+                step="1"
+                value="5"
+              />
+              <div class="range-ticks">
+                <span>2</span>
+                <span>20</span>
+              </div>
+              <p id="lobby-max-players-hint" class="card-hint"></p>
+            </div>
+
             <!-- Niveau de difficulté -->
             <div class="setting-group">
               <span class="field-label">Niveau de difficulté</span>
@@ -299,7 +410,7 @@
         </div>
 
         <div class="lobby-players-section">
-          <h3>Joueurs connectés (<span id="lobby-player-count">1</span>)</h3>
+          <h3>Joueurs connectés (<span id="lobby-player-count">1</span> / <span id="lobby-max-players-display">5</span>)</h3>
           <div id="lobby-players-list" class="lobby-players-list"></div>
         </div>
 
@@ -448,6 +559,14 @@
 
         <!-- Podium Multijoueur -->
         <div id="mp-podium" class="mp-podium hidden"></div>
+
+        <!-- Classement du Blindtest du jour (fin de partie solo quotidienne) -->
+        <div id="summary-daily-leaderboard" class="summary-daily-lb hidden">
+          <h3>🏆 Classement du jour (<span id="summary-daily-lb-date">--/--/----</span>)</h3>
+          <p id="summary-daily-lb-status" class="card-hint"></p>
+          <div id="summary-daily-lb-list" class="daily-lb-list"></div>
+          <div id="summary-daily-lb-me" class="daily-lb-me-footer hidden"></div>
+        </div>
 
         <!-- Liste des morceaux joués -->
         <div id="summary-tracks" class="summary-tracks"></div>

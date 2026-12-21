@@ -9,8 +9,20 @@ const CONFIG = {
   JSONP_TIMEOUT_MS: 10000,
   ENRICH_TIMEOUT_MS: 4500,
   STORAGE_KEY: "blindtest_deezer_stats_v1",
-  SB_CONFIG_STORAGE_KEY: "blindtest_supabase_config_v1",
   PSEUDO_STORAGE_KEY: "blindtest_pseudo_v1",
+  PLAYER_UID_STORAGE_KEY: "blindtest_player_uid_v1",
+
+  // Fuseau officiel pour le reset du blindtest quotidien
+  PARIS_TZ: "Europe/Paris",
+
+  // Bornes de joueurs par partie multijoueur
+  MIN_PLAYERS: 2,
+  MAX_PLAYERS: 20,
+  DEFAULT_MAX_PLAYERS: 5,
+
+  // Heartbeat des salons publics en attente
+  PUBLIC_ROOM_HEARTBEAT_MS: 15000,
+  PUBLIC_ROOM_STALE_MS: 50000,
 
   // Clés Supabase connectées
   DEFAULT_SUPABASE_URL: "https://uajvlfknhrcuvbwrmweb.supabase.co",
@@ -25,6 +37,8 @@ const DEFAULT_MP_SETTINGS = {
   sameRoom: false,
   genreValue: "0",
   playlistValue: "",
+  isPublic: false,
+  maxPlayers: CONFIG.DEFAULT_MAX_PLAYERS,
 };
 
 const state = {
@@ -44,6 +58,27 @@ const state = {
   timeLeft: CONFIG.CLIP_DURATION_SEC,
   history: [],
 
+  // Client Supabase unique (partagé entre classement du jour, salons publics & partie)
+  supabaseClient: null,
+  playerUid: "",
+
+  // État Blindtest du jour & Classement quotidien
+  dailyFinished: false,
+  dailyServerLockedDate: null,
+  dailyServerScore: null,
+  currentDailyDateKey: "",
+  dailyLeaderboard: [],
+  dailyLbChannel: null,
+  dailyClockTimerId: null,
+
+  // État liste des parties publiques (écran d'accueil)
+  createVisibility: "private", // "private" | "public"
+  createMaxPlayers: CONFIG.DEFAULT_MAX_PLAYERS,
+  publicRooms: [],
+  publicRoomsChannel: null,
+  publicRoomsRefreshTimerId: null,
+  publicRoomsFetchTimerId: null,
+
   // État spécifique au mode Multijoueur Supabase
   mp: {
     client: null,
@@ -52,6 +87,14 @@ const state = {
     playerId: `p_${Math.random().toString(36).slice(2, 10)}`,
     playerName: "",
     isHost: false,
+    isStarted: false,
+    inActiveMatch: false,
+    acceptedPlayerIds: new Set(),
+    activePlayerIds: new Set(),
+    lastJoinRejectedReason: null,
+    lastJoinRejectedMaxPlayers: null,
+    heartbeatTimerId: null,
+    lastSyncedPlayerCount: -1,
 
     // Paramètres configurables dans le lobby par l'hôte
     settings: { ...DEFAULT_MP_SETTINGS },
@@ -103,25 +146,36 @@ const dom = {
   volumeSlider: document.getElementById("volume-slider"),
   streakCount: document.getElementById("streak-count"),
 
-  // Config Supabase
-  toggleSbConfigBtn: document.getElementById("toggle-sb-config-btn"),
-  sbConfigPanel: document.getElementById("sb-config-panel"),
-  sbUrlInput: document.getElementById("sb-url-input"),
-  sbKeyInput: document.getElementById("sb-key-input"),
-  saveSbConfigBtn: document.getElementById("save-sb-config-btn"),
-  sbConfigStatus: document.getElementById("sb-config-status"),
-
   // Accueil Multijoueur & Solo
   mpPseudoInput: document.getElementById("mp-pseudo-input"),
   roomCodeInput: document.getElementById("room-code-input"),
   joinRoomBtn: document.getElementById("join-room-btn"),
+  visPrivateBtn: document.getElementById("vis-private-btn"),
+  visPublicBtn: document.getElementById("vis-public-btn"),
+  mpMaxPlayersInput: document.getElementById("mp-max-players-input"),
+  mpMaxPlayersValue: document.getElementById("mp-max-players-value"),
   mpGenreSelect: document.getElementById("mp-genre-select"),
   mpPlaylistInput: document.getElementById("mp-playlist-input"),
   createRoomBtn: document.getElementById("create-room-btn"),
 
+  // Liste parties publiques
+  publicRoomsCount: document.getElementById("public-rooms-count"),
+  refreshPublicRoomsBtn: document.getElementById("refresh-public-rooms-btn"),
+  publicRoomsStatus: document.getElementById("public-rooms-status"),
+  publicRoomsList: document.getElementById("public-rooms-list"),
+
+  // Solo & Classement du jour (Accueil)
   dailyDateLabel: document.getElementById("daily-date-label"),
   dailyStatusNote: document.getElementById("daily-status-note"),
+  dailyPseudoPreview: document.getElementById("daily-pseudo-preview"),
   startDailyBtn: document.getElementById("start-daily-btn"),
+  dailyLeaderboardDate: document.getElementById("daily-leaderboard-date"),
+  dailyResetCountdown: document.getElementById("daily-reset-countdown"),
+  refreshDailyLbBtn: document.getElementById("refresh-daily-lb-btn"),
+  dailyLeaderboardStatus: document.getElementById("daily-leaderboard-status"),
+  dailyLeaderboardList: document.getElementById("daily-leaderboard-list"),
+  dailyLeaderboardMe: document.getElementById("daily-leaderboard-me"),
+
   genreSelect: document.getElementById("genre-select"),
   startRandomBtn: document.getElementById("start-random-btn"),
   playlistInput: document.getElementById("playlist-input"),
@@ -131,6 +185,9 @@ const dom = {
   errorBanner: document.getElementById("error-banner"),
 
   // Lobby & Paramètres
+  lobbyVisibilityBadge: document.getElementById("lobby-visibility-badge"),
+  lobbyTitleHeading: document.getElementById("lobby-title-heading"),
+  lobbyTitlePrefix: document.getElementById("lobby-title-prefix"),
   lobbyRoomCode: document.getElementById("lobby-room-code"),
   lobbyModeSummary: document.getElementById("lobby-mode-summary"),
   copyRoomCodeBtn: document.getElementById("copy-room-code-btn"),
@@ -139,6 +196,11 @@ const dom = {
 
   lobbySettingsCard: document.getElementById("lobby-settings-card"),
   lobbySettingsRoleBadge: document.getElementById("lobby-settings-role-badge"),
+  lobbyVisPrivateBtn: document.getElementById("lobby-vis-private-btn"),
+  lobbyVisPublicBtn: document.getElementById("lobby-vis-public-btn"),
+  lobbyMaxPlayersInput: document.getElementById("lobby-max-players-input"),
+  lobbyMaxPlayersValue: document.getElementById("lobby-max-players-value"),
+  lobbyMaxPlayersHint: document.getElementById("lobby-max-players-hint"),
   diffHardBtn: document.getElementById("diff-hard-btn"),
   diffEasyBtn: document.getElementById("diff-easy-btn"),
   lobbyTrackCountSelect: document.getElementById("lobby-track-count-select"),
@@ -150,6 +212,7 @@ const dom = {
   lobbySettingsSummaryLine: document.getElementById("lobby-settings-summary-line"),
 
   lobbyPlayerCount: document.getElementById("lobby-player-count"),
+  lobbyMaxPlayersDisplay: document.getElementById("lobby-max-players-display"),
   lobbyPlayersList: document.getElementById("lobby-players-list"),
   lobbyHostControls: document.getElementById("lobby-host-controls"),
   lobbyStartBtn: document.getElementById("lobby-start-btn"),
@@ -210,6 +273,11 @@ const dom = {
   finalMaxScore: document.getElementById("final-max-score"),
   summaryComment: document.getElementById("summary-comment"),
   mpPodium: document.getElementById("mp-podium"),
+  summaryDailyLeaderboard: document.getElementById("summary-daily-leaderboard"),
+  summaryDailyLbDate: document.getElementById("summary-daily-lb-date"),
+  summaryDailyLbStatus: document.getElementById("summary-daily-lb-status"),
+  summaryDailyLbList: document.getElementById("summary-daily-lb-list"),
+  summaryDailyLbMe: document.getElementById("summary-daily-lb-me"),
   summaryTracks: document.getElementById("summary-tracks"),
   shareBtn: document.getElementById("share-btn"),
   mpReplayLobbyBtn: document.getElementById("mp-replay-lobby-btn"),
@@ -301,12 +369,61 @@ function deduplicateTracks(tracks) {
 /* ==========================================================================
    4. Générateur déterministe (Mulberry32) & Utilitaires
    ========================================================================== */
+function getParisDateKey(date = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: CONFIG.PARIS_TZ,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+  return `${map.year}-${map.month}-${map.day}`;
+}
+
 function getTodayKey() {
+  return getParisDateKey(new Date());
+}
+
+function getYesterdayKey() {
+  // Passe par midi UTC pour éviter les décalages lors des changements d'heure été/hiver
+  const [y, m, d] = getTodayKey().split("-").map(Number);
+  const noonUtc = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+  noonUtc.setUTCDate(noonUtc.getUTCDate() - 1);
+  return `${noonUtc.getUTCFullYear()}-${String(noonUtc.getUTCMonth() + 1).padStart(2, "0")}-${String(noonUtc.getUTCDate()).padStart(2, "0")}`;
+}
+
+function getMsUntilParisMidnight() {
   const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: CONFIG.PARIS_TZ,
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  }).formatToParts(now);
+  const map = Object.fromEntries(parts.map((p) => [p.type, Number(p.value)]));
+  const h = map.hour === 24 ? 0 : map.hour;
+  const elapsedSec = h * 3600 + map.minute * 60 + map.second;
+  return Math.max(0, (86400 - elapsedSec) * 1000);
+}
+
+function formatRemainingDuration(ms) {
+  const totalMin = Math.max(1, Math.ceil(ms / 60000));
+  const hours = Math.floor(totalMin / 60);
+  const minutes = totalMin % 60;
+  return `${hours}h ${String(minutes).padStart(2, "0")}m`;
+}
+
+function formatParisTime(isoString) {
+  try {
+    return new Intl.DateTimeFormat("fr-FR", {
+      timeZone: CONFIG.PARIS_TZ,
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(new Date(isoString));
+  } catch {
+    return "";
+  }
 }
 
 function formatFrenchDate(isoDate) {
@@ -369,11 +486,16 @@ function getGenreLabel(genreValue) {
   return option ? option.textContent : "🌍 Top Hits (Général)";
 }
 
-function buildModeLabel(roomCode, settings) {
+function getSourceLabel(settings) {
   if (settings.playlistValue && settings.playlistValue.trim()) {
-    return `Salon ${roomCode} · Playlist perso`;
+    return "💿 Playlist perso";
   }
-  return `Salon ${roomCode} · ${getGenreLabel(settings.genreValue)}`;
+  return getGenreLabel(settings.genreValue);
+}
+
+function buildModeLabel(roomCode, settings) {
+  const prefix = settings.isPublic ? "Salon public" : `Salon ${roomCode}`;
+  return `${prefix} · ${getSourceLabel(settings)}`;
 }
 
 function copyTextFallback(text) {
@@ -1355,11 +1477,34 @@ function handleKahootChoiceClick(category, choiceIndex) {
    8. Moteur SOLO
    ========================================================================== */
 async function startSoloGame(mode) {
+  if (mode === "daily" && hasPlayedDailyToday()) {
+    refreshDailyUI();
+    showError("Tu as déjà joué le blindtest du jour ! Reviens après minuit (heure de Paris).");
+    return;
+  }
+
   await leaveMultiplayerRoom();
   setLoading(true);
   stopAllTimersAndAudio();
 
   try {
+    if (mode === "daily") {
+      // Double vérification côté Supabase au cas où le stockage local a été vidé
+      const serverEntry = await checkDailyAlreadyPlayedServer();
+      if (serverEntry) {
+        state.dailyServerLockedDate = getTodayKey();
+        state.dailyServerScore = serverEntry.score;
+        saveDailyLocalRecord(serverEntry.score, "completed");
+        refreshDailyUI();
+        setLoading(false);
+        showError("Tu as déjà joué le blindtest du jour ! Reviens après minuit (heure de Paris).");
+        return;
+      }
+      // Initialise un pseudo valide pour le classement avant la partie
+      getPlayerPseudo();
+      syncDailyPseudoPreview();
+    }
+
     let tracks = [];
     if (mode === "daily") {
       state.modeLabel = `Blindtest du jour (${formatFrenchDate(getTodayKey())})`;
@@ -1378,6 +1523,12 @@ async function startSoloGame(mode) {
     state.currentIndex = 0;
     state.score = 0;
     state.history = [];
+    state.dailyFinished = false;
+
+    // Verrouille la tentative quotidienne uniquement après chargement réussi des extraits
+    if (mode === "daily") {
+      markDailyStarted();
+    }
 
     // Configuration UI Solo (toujours mode saisie libre + audio local)
     configureModeSpecificGameUI("hard", false, true);
@@ -1510,7 +1661,7 @@ function resolveSoloRound(statusMessage) {
   });
 }
 
-function finishSoloGame() {
+async function finishSoloGame() {
   stopAllTimersAndAudio();
   switchScreen(dom.summaryScreen);
 
@@ -1534,36 +1685,67 @@ function finishSoloGame() {
     dom.summaryComment.textContent = "Session difficile — retente ta chance !";
   }
 
-  if (state.mode === "daily") saveDailyCompletion(state.score);
+  if (state.mode === "daily") {
+    state.dailyFinished = true;
+    saveDailyCompletion(state.score);
+    dom.summaryDailyLeaderboard.classList.remove("hidden");
+    const submitRes = await submitDailyScore(state.score);
+    await fetchDailyLeaderboard(submitRes.warningMessage || "");
+  } else {
+    dom.summaryDailyLeaderboard.classList.add("hidden");
+  }
+
   renderSummaryTracks();
 }
 
 /* ==========================================================================
    9. Moteur MULTIJOUEUR SUPABASE (Presence + Broadcast Host-Authoritative)
    ========================================================================== */
-function getSupabaseCredentials() {
+function getOrCreatePlayerUid() {
   try {
-    const saved = JSON.parse(localStorage.getItem(CONFIG.SB_CONFIG_STORAGE_KEY));
-    if (saved && saved.url && saved.key) return saved;
-  } catch {}
-  return {
-    url: CONFIG.DEFAULT_SUPABASE_URL,
-    key: CONFIG.DEFAULT_SUPABASE_KEY,
-  };
+    let uid = localStorage.getItem(CONFIG.PLAYER_UID_STORAGE_KEY);
+    if (!uid || uid.length < 6) {
+      uid =
+        window.crypto && typeof window.crypto.randomUUID === "function"
+          ? window.crypto.randomUUID()
+          : `u_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
+      localStorage.setItem(CONFIG.PLAYER_UID_STORAGE_KEY, uid);
+    }
+    return uid;
+  } catch {
+    return `u_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
+  }
 }
 
-function initSupabaseClient() {
-  const { url, key } = getSupabaseCredentials();
+function getSupabaseClient() {
+  if (state.supabaseClient) {
+    state.mp.client = state.supabaseClient;
+    return state.supabaseClient;
+  }
+  const url = CONFIG.DEFAULT_SUPABASE_URL;
+  const key = CONFIG.DEFAULT_SUPABASE_KEY;
   if (!url || !key || url.includes("VOTRE_SUPABASE")) {
-    throw new Error(
-      "Configure d'abord l'URL et la clé publique de ton projet Supabase (bouton « Clés Supabase »)."
-    );
+    throw new Error("Les clés Supabase ne sont pas configurées dans app.js.");
   }
   if (!window.supabase || !window.supabase.createClient) {
     throw new Error("Le SDK Supabase n'a pas pu être chargé. Vérifie ta connexion Internet.");
   }
-  state.mp.client = window.supabase.createClient(url, key);
-  return state.mp.client;
+  state.supabaseClient = window.supabase.createClient(url, key);
+  state.mp.client = state.supabaseClient;
+  return state.supabaseClient;
+}
+
+function isTableMissingError(err) {
+  if (!err) return false;
+  const code = String(err.code || "");
+  const msg = String(err.message || "").toLowerCase();
+  return code === "PGRST205" || code === "42P01" || msg.includes("could not find the table");
+}
+
+function clampMaxPlayers(value) {
+  const n = parseInt(value, 10);
+  if (Number.isNaN(n)) return CONFIG.DEFAULT_MAX_PLAYERS;
+  return Math.min(CONFIG.MAX_PLAYERS, Math.max(CONFIG.MIN_PLAYERS, n));
 }
 
 function generateRoomCode() {
@@ -1577,10 +1759,17 @@ function generateRoomCode() {
 
 function getPlayerPseudo() {
   const raw = dom.mpPseudoInput.value.trim();
-  const pseudo = raw || `Joueur_${Math.floor(100 + Math.random() * 900)}`;
+  const pseudo = (raw || `Joueur_${Math.floor(100 + Math.random() * 900)}`).slice(0, 20);
   dom.mpPseudoInput.value = pseudo;
   localStorage.setItem(CONFIG.PSEUDO_STORAGE_KEY, pseudo);
+  syncDailyPseudoPreview();
   return pseudo;
+}
+
+function syncDailyPseudoPreview() {
+  if (!dom.dailyPseudoPreview) return;
+  const raw = dom.mpPseudoInput.value.trim();
+  dom.dailyPseudoPreview.textContent = raw || "Pseudo auto (modifiable en haut)";
 }
 
 function getPresencePayload() {
@@ -1593,8 +1782,247 @@ function getPresencePayload() {
   if (state.mp.isHost) {
     payload.settings = { ...state.mp.settings };
     payload.modeLabel = state.modeLabel;
+    payload.isStarted = Boolean(state.mp.isStarted);
   }
   return payload;
+}
+
+/* --- Gestion de la table Supabase public_rooms (temps réel) --- */
+function stopHostPublicHeartbeat() {
+  if (state.mp.heartbeatTimerId) {
+    clearInterval(state.mp.heartbeatTimerId);
+    state.mp.heartbeatTimerId = null;
+  }
+}
+
+function startHostPublicHeartbeat() {
+  stopHostPublicHeartbeat();
+  if (!state.mp.isHost || !state.mp.settings.isPublic || state.mp.isStarted) return;
+  state.mp.heartbeatTimerId = setInterval(() => {
+    if (!state.mp.isHost || !state.mp.settings.isPublic || state.mp.isStarted || !state.mp.roomCode) {
+      stopHostPublicHeartbeat();
+      return;
+    }
+    hostSyncPublicRoomRecord("waiting").catch(() => {});
+  }, CONFIG.PUBLIC_ROOM_HEARTBEAT_MS);
+}
+
+function buildPublicRoomRow(roomCode, statusOverride = null) {
+  const status = statusOverride || (state.mp.isStarted ? "started" : "waiting");
+  const currentPlayers = Math.max(1, getLobbyAcceptedPlayers().length || state.mp.players.length || 1);
+  const maxPlayers = clampMaxPlayers(state.mp.settings.maxPlayers);
+
+  return {
+    room_code: roomCode,
+    host_id: state.mp.playerId,
+    host_name: (state.mp.playerName || "Hôte").slice(0, 20),
+    genre_label: getSourceLabel(state.mp.settings).slice(0, 80),
+    difficulty: state.mp.settings.difficulty === "easy" ? "easy" : "hard",
+    track_count: Math.max(1, Math.min(50, parseInt(state.mp.settings.trackCount, 10) || 5)),
+    same_room: Boolean(state.mp.settings.sameRoom),
+    current_players: Math.min(CONFIG.MAX_PLAYERS, currentPlayers),
+    max_players: maxPlayers,
+    status,
+    updated_at: new Date().toISOString(),
+  };
+}
+
+async function hostReservePublicRoomCode() {
+  const client = getSupabaseClient();
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const candidate = generateRoomCode();
+    const row = buildPublicRoomRow(candidate, "waiting");
+    const { error } = await client.from("public_rooms").insert(row);
+    if (!error) {
+      state.mp.lastSyncedPlayerCount = row.current_players;
+      return candidate;
+    }
+    if (error.code === "23505") {
+      // Collision de code rarissime : on réessaie avec un nouveau code
+      continue;
+    }
+    throw error;
+  }
+  throw new Error("Impossible de générer un code de salon public unique. Réessaie.");
+}
+
+async function hostSyncPublicRoomRecord(statusOverride = null) {
+  if (!state.mp.isHost || !state.mp.roomCode) return;
+  const client = getSupabaseClient();
+
+  if (!state.mp.settings.isPublic) {
+    stopHostPublicHeartbeat();
+    await hostDeletePublicRoom();
+    return;
+  }
+
+  const row = buildPublicRoomRow(state.mp.roomCode, statusOverride);
+  // Met à jour uniquement la ligne appartenant à cet hôte
+  const { data: updated, error: updateError } = await client
+    .from("public_rooms")
+    .update(row)
+    .eq("room_code", state.mp.roomCode)
+    .eq("host_id", state.mp.playerId)
+    .select("room_code");
+
+  if (updateError) {
+    console.warn("Erreur update public_rooms:", updateError);
+    throw updateError;
+  }
+
+  if (!updated || updated.length === 0) {
+    const { error: insertError } = await client.from("public_rooms").insert(row);
+    if (insertError) {
+      console.warn("Erreur insert public_rooms:", insertError);
+      throw insertError;
+    }
+  }
+
+  state.mp.lastSyncedPlayerCount = row.current_players;
+
+  if (row.status === "waiting") startHostPublicHeartbeat();
+  else stopHostPublicHeartbeat();
+}
+
+async function hostDeletePublicRoom(roomCode = state.mp.roomCode, hostId = state.mp.playerId) {
+  if (!roomCode) return;
+  try {
+    const client = getSupabaseClient();
+    await client.from("public_rooms").delete().eq("room_code", roomCode).eq("host_id", hostId);
+  } catch {}
+}
+
+function deletePublicRoomKeepalive(roomCode, hostId) {
+  if (!roomCode || !hostId) return;
+  const endpoint = `${CONFIG.DEFAULT_SUPABASE_URL}/rest/v1/public_rooms?room_code=eq.${encodeURIComponent(
+    roomCode
+  )}&host_id=eq.${encodeURIComponent(hostId)}`;
+  try {
+    fetch(endpoint, {
+      method: "DELETE",
+      keepalive: true,
+      headers: { apikey: CONFIG.DEFAULT_SUPABASE_KEY },
+    }).catch(() => {});
+  } catch {}
+}
+
+function scheduleFetchPublicRooms() {
+  clearTimeout(state.publicRoomsFetchTimerId);
+  state.publicRoomsFetchTimerId = setTimeout(() => {
+    fetchPublicRooms();
+  }, 150);
+}
+
+async function fetchPublicRooms() {
+  try {
+    const client = getSupabaseClient();
+    const { data, error } = await client
+      .from("public_rooms")
+      .select("*")
+      .eq("status", "waiting")
+      .order("created_at", { ascending: false })
+      .limit(50);
+
+    if (error) {
+      if (isTableMissingError(error)) {
+        dom.publicRoomsStatus.textContent =
+          "Exécute le script SQL dans Supabase pour activer la liste des parties publiques.";
+      } else {
+        dom.publicRoomsStatus.textContent = "Impossible de charger les parties publiques pour l'instant.";
+      }
+      dom.publicRoomsList.innerHTML = "";
+      dom.publicRoomsCount.textContent = "0";
+      return;
+    }
+
+    const now = Date.now();
+    // Visibles uniquement si en attente (non démarrées) et heartbeat récent
+    const openRooms = (data || []).filter((room) => {
+      if (room.status !== "waiting") return false;
+      const updatedMs = new Date(room.updated_at).getTime();
+      return !Number.isNaN(updatedMs) && now - updatedMs <= CONFIG.PUBLIC_ROOM_STALE_MS;
+    });
+
+    state.publicRooms = openRooms;
+    dom.publicRoomsStatus.textContent = "";
+    renderPublicRoomsList();
+  } catch {
+    dom.publicRoomsStatus.textContent = "Connexion Supabase indisponible.";
+  }
+}
+
+function renderPublicRoomsList() {
+  const rooms = state.publicRooms;
+  dom.publicRoomsCount.textContent = String(rooms.length);
+
+  if (rooms.length === 0) {
+    dom.publicRoomsList.innerHTML =
+      '<div class="public-rooms-empty">Aucune partie publique en attente pour le moment. Crée la première !</div>';
+    return;
+  }
+
+  dom.publicRoomsList.innerHTML = rooms
+    .map((r) => {
+      const isFull = r.current_players >= r.max_players;
+      const diffBadge = r.difficulty === "easy" ? "🎯 Facile QCM" : "🔥 Difficile";
+      const sameRoomBadge = r.same_room ? '<span class="room-meta-pill">📻 Même pièce</span>' : "";
+      const code = String(r.room_code || "").replace(/[^A-Z0-9]/g, "");
+
+      return `
+        <div class="public-room-row">
+          <div class="public-room-info">
+            <div class="public-room-title">
+              Salon de <strong>${escapeHtml(r.host_name)}</strong>
+            </div>
+            <div class="public-room-meta">
+              <span class="room-meta-pill">${escapeHtml(r.genre_label)}</span>
+              <span class="room-meta-pill">${diffBadge}</span>
+              <span class="room-meta-pill">🎵 ${Number(r.track_count)} titres</span>
+              ${sameRoomBadge}
+            </div>
+          </div>
+          <div class="public-room-actions">
+            <span class="room-occupancy-pill ${isFull ? "is-full" : ""}">
+              ${Number(r.current_players)} / ${Number(r.max_players)} joueurs
+            </span>
+            <button
+              class="btn ${isFull ? "btn-ghost" : "btn-primary"} btn-sm"
+              type="button"
+              data-join-public-code="${escapeHtml(code)}"
+              ${isFull ? "disabled" : ""}
+            >
+              ${isFull ? "Complet" : "Rejoindre"}
+            </button>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+
+  dom.publicRoomsList.querySelectorAll("[data-join-public-code]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const code = btn.getAttribute("data-join-public-code");
+      if (code) joinPublicRoom(code);
+    });
+  });
+}
+
+function initPublicRoomsRealtime() {
+  if (state.publicRoomsChannel) return;
+  try {
+    const client = getSupabaseClient();
+    // Sans filtre SQL : garantit la réception des transitions waiting -> started et suppressions
+    state.publicRoomsChannel = client
+      .channel("blindtest-public-rooms-feed")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "public_rooms" },
+        () => {
+          scheduleFetchPublicRooms();
+        }
+      )
+      .subscribe();
+  } catch {}
 }
 
 async function hostSyncSettings() {
@@ -1611,16 +2039,56 @@ async function hostSyncSettings() {
   try {
     await state.mp.channel.track(getPresencePayload());
   } catch {}
+
+  if (!state.mp.isStarted) {
+    try {
+      await hostSyncPublicRoomRecord("waiting");
+    } catch (err) {
+      if (state.mp.settings.isPublic) {
+        if (err && err.code === "23505") {
+          dom.lobbyStartError.textContent =
+            "Ce code est déjà utilisé par un autre salon public.";
+        } else {
+          dom.lobbyStartError.textContent = isTableMissingError(err)
+            ? "Exécute le script SQL dans Supabase pour publier ce salon."
+            : "Impossible de mettre à jour la liste publique.";
+        }
+      }
+    }
+  }
 }
 
 function renderLobbySettings() {
   const s = state.mp.settings;
   const isHost = state.mp.isHost;
+  const isPublic = Boolean(s.isPublic);
+  const maxPlayers = clampMaxPlayers(s.maxPlayers);
+
+  // En-tête du lobby selon Privé / Public
+  dom.lobbyVisibilityBadge.textContent = isPublic
+    ? "🌍 Salon public · Sans code requis"
+    : "🔒 Salon privé · Code requis";
+  dom.lobbyVisibilityBadge.className = `card-badge ${isPublic ? "badge-public" : "badge-private"}`;
+
+  dom.lobbyTitlePrefix.textContent = isPublic ? "Salon public ·" : "Code du salon :";
+  dom.lobbyRoomCode.textContent = state.mp.roomCode || "----";
 
   // Badge de rôle
   dom.lobbySettingsRoleBadge.textContent = isHost
     ? "👑 Modifiable par l'hôte"
     : "🔒 Réglé par l'hôte";
+
+  // Visibilité
+  dom.lobbyVisPrivateBtn.classList.toggle("active", !isPublic);
+  dom.lobbyVisPublicBtn.classList.toggle("active", isPublic);
+  dom.lobbyVisPrivateBtn.disabled = !isHost;
+  dom.lobbyVisPublicBtn.disabled = !isHost;
+
+  // Limite de joueurs (2 à 20)
+  dom.lobbyMaxPlayersInput.value = String(maxPlayers);
+  dom.lobbyMaxPlayersInput.disabled = !isHost;
+  dom.lobbyMaxPlayersValue.textContent = String(maxPlayers);
+  dom.lobbyMaxPlayersDisplay.textContent = String(maxPlayers);
 
   // Difficulté
   const isEasy = s.difficulty === "easy";
@@ -1665,13 +2133,16 @@ function renderLobbySettings() {
 
   // Résumé lisible en haut et en bas du panneau
   state.modeLabel = buildModeLabel(state.mp.roomCode, s);
-  dom.lobbyModeSummary.textContent = state.modeLabel;
+  dom.lobbyModeSummary.textContent = isPublic
+    ? `${state.modeLabel} (visible tant que la partie n'a pas démarré)`
+    : state.modeLabel;
 
+  const visText = isPublic ? "🌍 Publique" : "🔒 Privée";
   const diffText = isEasy ? "Facile (QCM 4 choix)" : "Difficile (Saisie libre)";
   const audioText = s.sameRoom
     ? "📻 Son uniquement chez l'hôte"
     : "🎧 Son sur tous les appareils";
-  dom.lobbySettingsSummaryLine.textContent = `Résumé : ${diffText} • ${s.trackCount} chansons • ${audioText}`;
+  dom.lobbySettingsSummaryLine.textContent = `Résumé : ${visText} • Max ${maxPlayers} joueurs • ${diffText} • ${s.trackCount} chansons • ${audioText}`;
 
   // Bouton Lancer de l'hôte
   if (isHost && !dom.lobbyStartBtn.disabled) {
@@ -1680,18 +2151,47 @@ function renderLobbySettings() {
   }
 }
 
+function handleJoinRejected(reason, maxPlayers = null) {
+  const msg =
+    reason === "started"
+      ? "Impossible de rejoindre : cette partie a déjà démarré."
+      : `Ce salon est complet (${maxPlayers || clampMaxPlayers(state.mp.settings.maxPlayers)}/${maxPlayers || clampMaxPlayers(state.mp.settings.maxPlayers)} joueurs).`;
+  state.mp.lastJoinRejectedReason = reason;
+  state.mp.lastJoinRejectedMaxPlayers = maxPlayers;
+
+  leaveMultiplayerRoom().then(() => {
+    switchScreen(dom.homeScreen);
+    showError(msg);
+    scheduleFetchPublicRooms();
+  });
+}
+
+function getLobbyAcceptedPlayers() {
+  if (state.mp.isHost && state.mp.acceptedPlayerIds && state.mp.acceptedPlayerIds.size > 0) {
+    return state.mp.players.filter((p) => state.mp.acceptedPlayerIds.has(p.playerId));
+  }
+  return state.mp.players;
+}
+
 async function joinSupabaseChannel(roomCode, isHost) {
   await leaveMultiplayerRoom();
-  const client = initSupabaseClient();
+  const client = getSupabaseClient();
 
   state.mode = "multiplayer";
   state.mp.roomCode = roomCode;
   state.mp.isHost = isHost;
+  state.mp.isStarted = false;
+  state.mp.inActiveMatch = false;
+  state.mp.lastJoinRejectedReason = null;
+  state.mp.lastJoinRejectedMaxPlayers = null;
+  state.mp.acceptedPlayerIds = isHost ? new Set([state.mp.playerId]) : new Set();
+  state.mp.activePlayerIds = new Set();
   state.mp.joinedAt = Date.now();
   state.mp.playerName = getPlayerPseudo();
   state.mp.players = [];
   state.mp.scores = {};
   state.mp.roundProgress = {};
+  state.mp.lastSyncedPlayerCount = -1;
 
   const channel = client.channel(`blindtest-room-${roomCode}`, {
     config: {
@@ -1700,8 +2200,13 @@ async function joinSupabaseChannel(roomCode, isHost) {
     },
   });
 
+  // Assigne immédiatement pour qu'un rejet précoce puisse proprement quitter ce salon
+  state.mp.channel = channel;
+
   channel
     .on("presence", { event: "sync" }, () => {
+      if (state.mp.channel !== channel) return;
+
       const presenceState = channel.presenceState();
       const list = [];
       Object.values(presenceState).forEach((entries) => {
@@ -1709,32 +2214,88 @@ async function joinSupabaseChannel(roomCode, isHost) {
           list.push(entries[0]);
         }
       });
-      list.sort((a, b) => a.joinedAt - b.joinedAt);
-      state.mp.players = list;
+      list.sort(
+        (a, b) => a.joinedAt - b.joinedAt || String(a.playerId).localeCompare(String(b.playerId))
+      );
 
-      // Récupération des paramètres à jour depuis la présence de l'hôte (idéal pour les arrivants tardifs)
-      if (!state.mp.isHost) {
-        const hostEntry = list.find((p) => p.isHost && p.settings);
+      if (state.mp.isHost) {
+        const presentIds = new Set(list.map((p) => p.playerId));
+        if (!state.mp.isStarted) {
+          // Retire les joueurs partis (tout en gardant l'hôte)
+          for (const id of [...state.mp.acceptedPlayerIds]) {
+            if (id !== state.mp.playerId && !presentIds.has(id)) {
+              state.mp.acceptedPlayerIds.delete(id);
+            }
+          }
+          const maxPlayers = clampMaxPlayers(state.mp.settings.maxPlayers);
+          // Accepte les nouveaux dans la limite autorisée, rejette le surplus
+          for (const p of list) {
+            if (state.mp.acceptedPlayerIds.has(p.playerId)) continue;
+            if (state.mp.acceptedPlayerIds.size < maxPlayers) {
+              state.mp.acceptedPlayerIds.add(p.playerId);
+            } else {
+              sendBroadcast({
+                type: "JOIN_REJECTED",
+                targetPlayerId: p.playerId,
+                reason: "full",
+                maxPlayers,
+              });
+            }
+          }
+        } else {
+          // Partie en cours : refuse tout arrivant tardif absent du snapshot initial
+          for (const p of list) {
+            if (!state.mp.activePlayerIds.has(p.playerId)) {
+              sendBroadcast({
+                type: "JOIN_REJECTED",
+                targetPlayerId: p.playerId,
+                reason: "started",
+              });
+            }
+          }
+        }
+      } else if (!state.mp.inActiveMatch) {
+        const hostEntry = list.find((p) => p.isHost);
         if (hostEntry) {
-          state.mp.settings = { ...DEFAULT_MP_SETTINGS, ...hostEntry.settings };
-          renderLobbySettings();
+          if (hostEntry.isStarted) {
+            handleJoinRejected("started");
+            return;
+          }
+          if (hostEntry.settings) {
+            state.mp.settings = { ...DEFAULT_MP_SETTINGS, ...hostEntry.settings };
+            renderLobbySettings();
+          }
         }
       }
 
+      state.mp.players = list;
       renderLobbyPlayers();
       renderLiveScoreboard();
       updateSkipButtonLabel();
+
+      // Synchronisation du nombre de joueurs dans la liste publique
+      if (state.mp.isHost && state.mp.settings.isPublic && !state.mp.isStarted) {
+        const acceptedCount = Math.max(1, getLobbyAcceptedPlayers().length);
+        if (acceptedCount !== state.mp.lastSyncedPlayerCount) {
+          hostSyncPublicRoomRecord("waiting").catch(() => {});
+        }
+      }
 
       if (state.mp.isHost && state.mode === "multiplayer" && !state.roundResolved && state.tracks.length > 0) {
         hostCheckAllPlayersDone();
       }
     })
     .on("broadcast", { event: "game_event" }, ({ payload }) => {
+      if (state.mp.channel !== channel) return;
       handleMultiplayerEvent(payload);
     });
 
   await new Promise((resolve, reject) => {
     channel.subscribe(async (status) => {
+      if (state.mp.channel !== channel) {
+        resolve();
+        return;
+      }
       if (status === "SUBSCRIBED") {
         await channel.track(getPresencePayload());
         resolve();
@@ -1743,37 +2304,121 @@ async function joinSupabaseChannel(roomCode, isHost) {
       }
     });
   });
-
-  state.mp.channel = channel;
 }
 
 async function createMultiplayerRoom() {
-  setLoading(true, "Création du salon multijoueur...");
+  const isPublic = state.createVisibility === "public";
+  const maxPlayers = clampMaxPlayers(state.createMaxPlayers);
+  setLoading(true, isPublic ? "Création du salon public..." : "Création du salon privé...");
+
+  let reservedPublicCode = null;
   try {
-    const code = generateRoomCode();
+    state.mp.playerName = getPlayerPseudo();
     state.mp.settings = {
       difficulty: "hard",
       trackCount: 5,
       sameRoom: false,
       genreValue: dom.mpGenreSelect.value,
       playlistValue: dom.mpPlaylistInput.value.trim(),
+      isPublic,
+      maxPlayers,
     };
+
+    let code;
+    if (isPublic) {
+      try {
+        code = await hostReservePublicRoomCode();
+        reservedPublicCode = code;
+      } catch (err) {
+        throw new Error(
+          isTableMissingError(err)
+            ? "La table public_rooms n'existe pas encore dans Supabase : exécute le script SQL fourni."
+            : err.message || "Impossible de publier le salon dans la liste publique."
+        );
+      }
+    } else {
+      code = generateRoomCode();
+    }
+
     state.modeLabel = buildModeLabel(code, state.mp.settings);
-
     await joinSupabaseChannel(code, true);
+    if (isPublic) startHostPublicHeartbeat();
 
-    dom.lobbyRoomCode.textContent = code;
     dom.lobbyHostControls.classList.remove("hidden");
     dom.lobbyGuestWait.classList.add("hidden");
     dom.lobbyCopyFeedback.textContent = "";
     dom.lobbyStartError.textContent = "";
+    dom.lobbyMaxPlayersHint.textContent = "";
+    renderLobbySettings();
+
+    setLoading(false);
+    switchScreen(dom.lobbyScreen);
+  } catch (err) {
+    if (reservedPublicCode && !state.mp.roomCode) {
+      await hostDeletePublicRoom(reservedPublicCode, state.mp.playerId);
+    }
+    setLoading(false);
+    showError(err.message || "Erreur lors de la création du salon.");
+  }
+}
+
+async function joinPublicRoom(roomCode) {
+  const code = String(roomCode || "").trim().toUpperCase();
+  if (!/^[A-Z0-9]{4,8}$/.test(code)) return;
+
+  setLoading(true, "Vérification et connexion au salon public...");
+  try {
+    const client = getSupabaseClient();
+    const { data: room, error } = await client
+      .from("public_rooms")
+      .select("*")
+      .eq("room_code", code)
+      .maybeSingle();
+
+    if (error || !room) {
+      scheduleFetchPublicRooms();
+      throw new Error("Cette partie publique n'est plus disponible.");
+    }
+    if (room.status !== "waiting") {
+      scheduleFetchPublicRooms();
+      throw new Error("Cette partie a déjà démarré.");
+    }
+    if (Date.now() - new Date(room.updated_at).getTime() > CONFIG.PUBLIC_ROOM_STALE_MS) {
+      scheduleFetchPublicRooms();
+      throw new Error("Ce salon public vient de fermer.");
+    }
+    if (room.current_players >= room.max_players) {
+      scheduleFetchPublicRooms();
+      throw new Error(`Ce salon est complet (${room.current_players}/${room.max_players} joueurs).`);
+    }
+
+    state.mp.settings = {
+      ...DEFAULT_MP_SETTINGS,
+      isPublic: true,
+      maxPlayers: clampMaxPlayers(room.max_players),
+      difficulty: room.difficulty === "easy" ? "easy" : "hard",
+      trackCount: room.track_count || 5,
+      sameRoom: Boolean(room.same_room),
+    };
+    await joinSupabaseChannel(code, false);
+
+    if (state.mp.lastJoinRejectedReason || !state.mp.channel) {
+      setLoading(false);
+      return;
+    }
+
+    dom.lobbyHostControls.classList.add("hidden");
+    dom.lobbyGuestWait.classList.remove("hidden");
+    dom.lobbyCopyFeedback.textContent = "";
+    dom.lobbyStartError.textContent = "";
+    dom.lobbyMaxPlayersHint.textContent = "";
     renderLobbySettings();
 
     setLoading(false);
     switchScreen(dom.lobbyScreen);
   } catch (err) {
     setLoading(false);
-    showError(err.message || "Erreur lors de la création du salon.");
+    showError(err.message || "Impossible de rejoindre cette partie publique.");
   }
 }
 
@@ -1789,13 +2434,18 @@ async function joinMultiplayerRoom() {
     state.mp.settings = { ...DEFAULT_MP_SETTINGS };
     await joinSupabaseChannel(code, false);
 
+    if (state.mp.lastJoinRejectedReason || !state.mp.channel) {
+      setLoading(false);
+      return;
+    }
+
     state.modeLabel = `Salon ${code}`;
-    dom.lobbyRoomCode.textContent = code;
     dom.lobbyModeSummary.textContent = "En attente des paramètres de l'hôte...";
     dom.lobbyHostControls.classList.add("hidden");
     dom.lobbyGuestWait.classList.remove("hidden");
     dom.lobbyCopyFeedback.textContent = "";
     dom.lobbyStartError.textContent = "";
+    dom.lobbyMaxPlayersHint.textContent = "";
     renderLobbySettings();
 
     setLoading(false);
@@ -1808,17 +2458,34 @@ async function joinMultiplayerRoom() {
 
 async function leaveMultiplayerRoom() {
   clearTimeout(state.playlistSyncTimerId);
-  if (state.mp.channel && state.mp.client) {
-    try {
-      await state.mp.channel.untrack();
-      await state.mp.client.removeChannel(state.mp.channel);
-    } catch {}
-  }
+  stopHostPublicHeartbeat();
+
+  const wasHost = state.mp.isHost;
+  const oldCode = state.mp.roomCode;
+  const oldHostId = state.mp.playerId;
+  const oldChannel = state.mp.channel;
+
   state.mp.channel = null;
   state.mp.roomCode = "";
   state.mp.isHost = false;
+  state.mp.isStarted = false;
+  state.mp.inActiveMatch = false;
+  state.mp.acceptedPlayerIds = new Set();
+  state.mp.activePlayerIds = new Set();
+  state.mp.lastSyncedPlayerCount = -1;
   state.mp.roundOptions = {};
   state.mp.pendingOptionsPromises = {};
+
+  if (wasHost && oldCode) {
+    await hostDeletePublicRoom(oldCode, oldHostId);
+  }
+
+  if (oldChannel && state.supabaseClient) {
+    try {
+      await oldChannel.untrack();
+      await state.supabaseClient.removeChannel(oldChannel);
+    } catch {}
+  }
 }
 
 function sendBroadcast(payload) {
@@ -1830,9 +2497,18 @@ function sendBroadcast(payload) {
   });
 }
 
+function getActiveMatchPlayers() {
+  if (state.mp.activePlayerIds && state.mp.activePlayerIds.size > 0) {
+    return state.mp.players.filter((p) => state.mp.activePlayerIds.has(p.playerId));
+  }
+  return getLobbyAcceptedPlayers();
+}
+
 function renderLobbyPlayers() {
-  dom.lobbyPlayerCount.textContent = state.mp.players.length;
-  dom.lobbyPlayersList.innerHTML = state.mp.players
+  const displayPlayers = getLobbyAcceptedPlayers();
+  dom.lobbyPlayerCount.textContent = String(displayPlayers.length);
+  dom.lobbyMaxPlayersDisplay.textContent = String(clampMaxPlayers(state.mp.settings.maxPlayers));
+  dom.lobbyPlayersList.innerHTML = displayPlayers
     .map(
       (p) => `
       <div class="lobby-player-chip">
@@ -1849,22 +2525,35 @@ function updateSkipButtonLabel() {
     dom.skipBtn.textContent = "Passer ⏭";
     return;
   }
-  const total = state.mp.players.length || 1;
-  const skippedCount = state.mp.players.filter(
+  const active = getActiveMatchPlayers();
+  const total = active.length || 1;
+  const skippedCount = active.filter(
     (p) => state.mp.roundProgress[p.playerId]?.skipped
   ).length;
   dom.skipBtn.textContent = `Passer (${skippedCount}/${total}) ⏭`;
 }
 
 /**
- * L'hôte charge les morceaux (et prépare la manche 1 en mode Facile)
- * puis diffuse le début de la partie avec les paramètres figés.
+ * L'hôte verrouille le salon (disparition immédiate de la liste publique),
+ * charge les morceaux puis diffuse le début de la partie avec les paramètres figés.
  */
 async function hostStartMultiplayerMatch() {
   if (!state.mp.isHost) return;
   dom.lobbyStartBtn.disabled = true;
   dom.lobbyStartError.textContent = "";
   dom.lobbyStartBtn.textContent = "Chargement des musiques...";
+
+  // Verrouille immédiatement l'accès pour que personne n'entre pendant le chargement
+  const lobbyPlayers = getLobbyAcceptedPlayers();
+  state.mp.isStarted = true;
+  state.mp.inActiveMatch = true;
+  state.mp.activePlayerIds = new Set(lobbyPlayers.map((p) => p.playerId));
+  if (state.mp.channel) {
+    state.mp.channel.track(getPresencePayload()).catch(() => {});
+  }
+  if (state.mp.settings.isPublic) {
+    await hostSyncPublicRoomRecord("started").catch(() => {});
+  }
 
   try {
     const matchSettings = { ...state.mp.settings };
@@ -1881,7 +2570,7 @@ async function hostStartMultiplayerMatch() {
     state.mp.pendingOptionsPromises = {};
     state.history = [];
     state.mp.scores = {};
-    state.mp.players.forEach((p) => {
+    getActiveMatchPlayers().forEach((p) => {
       state.mp.scores[p.playerId] = 0;
     });
 
@@ -1894,6 +2583,16 @@ async function hostStartMultiplayerMatch() {
 
     await hostBroadcastRoundStart(0);
   } catch (err) {
+    // En cas d'erreur Deezer, ré-ouvre le salon dans la liste publique
+    state.mp.isStarted = false;
+    state.mp.inActiveMatch = false;
+    state.mp.activePlayerIds = new Set();
+    if (state.mp.channel) {
+      state.mp.channel.track(getPresencePayload()).catch(() => {});
+    }
+    if (state.mp.settings.isPublic) {
+      await hostSyncPublicRoomRecord("waiting").catch(() => {});
+    }
     dom.lobbyStartError.textContent = err.message || "Impossible de charger les morceaux Deezer.";
   } finally {
     dom.lobbyStartBtn.disabled = false;
@@ -1934,6 +2633,7 @@ async function hostBroadcastRoundStart(roundIndex) {
     settings: { ...settings },
     artistOptions,
     titleOptions,
+    activePlayerIds: [...state.mp.activePlayerIds],
   });
 }
 
@@ -1941,6 +2641,13 @@ function handleMultiplayerEvent(payload) {
   if (!payload || !payload.type) return;
 
   switch (payload.type) {
+    case "JOIN_REJECTED": {
+      if (!state.mp.isHost && payload.targetPlayerId === state.mp.playerId) {
+        handleJoinRejected(payload.reason, payload.maxPlayers);
+      }
+      break;
+    }
+
     case "SETTINGS_UPDATE": {
       if (!state.mp.isHost && payload.settings) {
         state.mp.settings = { ...DEFAULT_MP_SETTINGS, ...payload.settings };
@@ -1951,6 +2658,10 @@ function handleMultiplayerEvent(payload) {
 
     case "ROUND_START": {
       clearInterval(state.nextRoundTimerId);
+      state.mp.inActiveMatch = true;
+      if (Array.isArray(payload.activePlayerIds) && payload.activePlayerIds.length > 0) {
+        state.mp.activePlayerIds = new Set(payload.activePlayerIds);
+      }
       state.currentIndex = payload.roundIndex;
       state.artistFound = false;
       state.titleFound = false;
@@ -2183,6 +2894,7 @@ function handleMultiplayerEvent(payload) {
       state.roundResolved = true;
       state.isWaitingOthers = false;
       clearInterval(state.timerId);
+      state.timerId = null;
 
       dom.waitingPlayersBanner.classList.add("hidden");
       dom.guessInput.disabled = true;
@@ -2242,18 +2954,20 @@ function handleMultiplayerEvent(payload) {
 
     case "GAME_OVER": {
       stopAllTimersAndAudio();
+      state.mp.inActiveMatch = false;
       switchScreen(dom.summaryScreen);
 
       const myScore = state.mp.scores[state.mp.playerId] || 0;
       dom.summaryModeTag.textContent = state.modeLabel;
       dom.finalScore.textContent = `${myScore} pts`;
       dom.finalMaxWrapper.classList.add("hidden");
+      dom.summaryDailyLeaderboard.classList.add("hidden");
       dom.summaryComment.textContent = "Classement final du salon";
       dom.shareBtn.classList.add("hidden");
       dom.mpReplayLobbyBtn.classList.remove("hidden");
       dom.shareFeedback.textContent = "";
 
-      const ranking = state.mp.players
+      const ranking = getActiveMatchPlayers()
         .map((p) => ({
           ...p,
           score: state.mp.scores[p.playerId] || 0,
@@ -2266,7 +2980,9 @@ function handleMultiplayerEvent(payload) {
         .map(
           (p, idx) => `
           <div class="podium-row rank-${idx + 1}">
-            <span>${medals[idx] || `#${idx + 1}`} ${escapeHtml(p.name)}</span>
+            <span>${medals[idx] || `#${idx + 1}`} ${escapeHtml(p.name)}${
+            p.playerId === state.mp.playerId ? " (Toi)" : ""
+          }</span>
             <span>${p.score} pts</span>
           </div>
         `
@@ -2279,6 +2995,42 @@ function handleMultiplayerEvent(payload) {
 
     case "RETURN_LOBBY": {
       stopAllTimersAndAudio();
+      state.mp.isStarted = false;
+      state.mp.inActiveMatch = false;
+      state.mp.activePlayerIds = new Set();
+      state.mp.scores = {};
+      state.mp.roundProgress = {};
+      state.mp.roundOptions = {};
+      state.mp.pendingOptionsPromises = {};
+      state.history = [];
+      state.roundResolved = false;
+      state.isWaitingOthers = false;
+      state.hasSkipped = false;
+
+      if (state.mp.isHost) {
+        const maxPlayers = clampMaxPlayers(state.mp.settings.maxPlayers);
+        const keepIds = new Set([state.mp.playerId]);
+        for (const p of state.mp.players) {
+          if (keepIds.size >= maxPlayers) break;
+          keepIds.add(p.playerId);
+        }
+        state.mp.acceptedPlayerIds = keepIds;
+
+        if (state.mp.channel) {
+          state.mp.channel.track(getPresencePayload()).catch(() => {});
+        }
+        if (state.mp.settings.isPublic) {
+          hostSyncPublicRoomRecord("waiting").catch(() => {});
+        }
+        dom.lobbyHostControls.classList.remove("hidden");
+        dom.lobbyGuestWait.classList.add("hidden");
+      } else {
+        dom.lobbyHostControls.classList.add("hidden");
+        dom.lobbyGuestWait.classList.remove("hidden");
+      }
+
+      dom.lobbyStartError.textContent = "";
+      dom.lobbyMaxPlayersHint.textContent = "";
       renderLobbySettings();
       renderLobbyPlayers();
       switchScreen(dom.lobbyScreen);
@@ -2300,10 +3052,17 @@ function getOrCreateRoundProgress(playerId) {
   return state.mp.roundProgress[playerId];
 }
 
-function hostEvaluateGuess({ senderId, senderName, guess, timeLeft }) {
-  const track = state.tracks[state.currentIndex];
-  const progress = getOrCreateRoundProgress(senderId);
+function isPlayerInActiveMatch(playerId) {
+  if (!state.mp.activePlayerIds || state.mp.activePlayerIds.size === 0) return true;
+  return state.mp.activePlayerIds.has(playerId);
+}
 
+function hostEvaluateGuess({ senderId, senderName, guess, timeLeft }) {
+  if (!isPlayerInActiveMatch(senderId)) return;
+  const track = state.tracks[state.currentIndex];
+  if (!track) return;
+
+  const progress = getOrCreateRoundProgress(senderId);
   if (progress.skipped) return;
 
   const { foundArtist, foundTitle, closeHint } = checkTrackGuess(
@@ -2362,6 +3121,7 @@ function hostEvaluateGuess({ senderId, senderName, guess, timeLeft }) {
 }
 
 function hostEvaluateQuizAnswer({ senderId, senderName, category, choiceIndex, timeLeft }) {
+  if (!isPlayerInActiveMatch(senderId)) return;
   const opts = state.mp.roundOptions[state.currentIndex];
   if (!opts) return;
 
@@ -2425,6 +3185,7 @@ function hostEvaluateQuizAnswer({ senderId, senderName, category, choiceIndex, t
 }
 
 function hostHandleSkipVote({ senderId, senderName }) {
+  if (!isPlayerInActiveMatch(senderId)) return;
   const progress = getOrCreateRoundProgress(senderId);
   const isEasy = state.mp.matchSettings.difficulty === "easy";
   const alreadyDone = isEasy
@@ -2446,13 +3207,15 @@ function hostHandleSkipVote({ senderId, senderName }) {
 }
 
 /**
- * Vérifie si tous les joueurs connectés ont terminé la manche ou voté Skip.
+ * Vérifie si tous les joueurs actifs de la partie ont terminé la manche ou voté Skip.
  */
 function hostCheckAllPlayersDone() {
-  if (!state.mp.isHost || state.roundResolved || state.mp.players.length === 0) return;
-  const isEasy = state.mp.matchSettings.difficulty === "easy";
+  if (!state.mp.isHost || state.roundResolved) return;
+  const activePlayers = getActiveMatchPlayers();
+  if (activePlayers.length === 0) return;
 
-  const allDone = state.mp.players.every((p) => {
+  const isEasy = state.mp.matchSettings.difficulty === "easy";
+  const allDone = activePlayers.every((p) => {
     const pr = state.mp.roundProgress[p.playerId];
     if (!pr) return false;
     if (pr.skipped) return true;
@@ -2460,7 +3223,7 @@ function hostCheckAllPlayersDone() {
   });
 
   if (allDone) {
-    const allSkipped = state.mp.players.every(
+    const allSkipped = activePlayers.every(
       (p) => state.mp.roundProgress[p.playerId]?.skipped
     );
     const msg = allSkipped
@@ -2473,6 +3236,8 @@ function hostCheckAllPlayersDone() {
 function hostBroadcastRoundEnd(statusMessage) {
   if (!state.mp.isHost || state.roundResolved) return;
   const track = state.tracks[state.currentIndex];
+  if (!track) return;
+
   const opts = state.mp.roundOptions[state.currentIndex];
   const isEasy = state.mp.matchSettings.difficulty === "easy";
 
@@ -2498,7 +3263,7 @@ function hostBroadcastRoundEnd(statusMessage) {
 function renderLiveScoreboard() {
   if (state.mode !== "multiplayer") return;
   const isEasy = state.mp.matchSettings.difficulty === "easy";
-  const sorted = [...state.mp.players].sort(
+  const sorted = [...getActiveMatchPlayers()].sort(
     (a, b) => (state.mp.scores[b.playerId] || 0) - (state.mp.scores[a.playerId] || 0)
   );
 
@@ -2539,7 +3304,7 @@ function renderLiveScoreboard() {
 }
 
 /* ==========================================================================
-   10. Gestion unifiée des formulaires, résumé & stats locales
+   10. Gestion unifiée des formulaires, résumé, stats locales & Classement du jour
    ========================================================================== */
 function handleGuessSubmit(event) {
   event.preventDefault();
@@ -2596,44 +3361,319 @@ function loadStats() {
       JSON.parse(localStorage.getItem(CONFIG.STORAGE_KEY)) || {
         streak: 0,
         lastDate: null,
+        streakDate: null,
         lastScore: null,
+        status: null,
       }
     );
   } catch {
-    return { streak: 0, lastDate: null, lastScore: null };
+    return { streak: 0, lastDate: null, streakDate: null, lastScore: null, status: null };
   }
 }
 
-function saveDailyCompletion(score) {
+function saveDailyLocalRecord(score, status = "completed") {
   const today = getTodayKey();
+  const yesterdayKey = getYesterdayKey();
   const stats = loadStats();
 
-  if (stats.lastDate !== today) {
-    const yesterday = new Date();
-    yesterday.setDate(yesterday.getDate() - 1);
-    const yesterdayKey = yesterday.toISOString().slice(0, 10);
-
-    stats.streak = stats.lastDate === yesterdayKey ? stats.streak + 1 : 1;
-    stats.lastDate = today;
+  const previousStreakDate = stats.streakDate || stats.lastDate;
+  if (status === "completed" && previousStreakDate !== today) {
+    stats.streak = previousStreakDate === yesterdayKey ? (stats.streak || 0) + 1 : 1;
+    stats.streakDate = today;
   }
-  stats.lastScore = score;
 
-  localStorage.setItem(CONFIG.STORAGE_KEY, JSON.stringify(stats));
+  stats.lastDate = today;
+  stats.status = status;
+  if (score !== null && score !== undefined) {
+    stats.lastScore = Number(score);
+  } else if (status === "started") {
+    stats.lastScore = null;
+  }
+
+  try {
+    localStorage.setItem(CONFIG.STORAGE_KEY, JSON.stringify(stats));
+  } catch {}
+  return stats;
+}
+
+function hasPlayedDailyToday() {
+  const today = getTodayKey();
+  if (state.dailyServerLockedDate === today) return true;
+  const stats = loadStats();
+  return stats.lastDate === today;
+}
+
+function markDailyStarted() {
+  saveDailyLocalRecord(null, "started");
   refreshDailyUI();
+}
+
+function saveDailyCompletion(score) {
+  saveDailyLocalRecord(score, "completed");
+  state.dailyServerLockedDate = getTodayKey();
+  state.dailyServerScore = Number(score);
+  refreshDailyUI();
+}
+
+function updateDailyResetCountdown() {
+  if (!dom.dailyResetCountdown) return;
+  dom.dailyResetCountdown.textContent = `Dans ${formatRemainingDuration(getMsUntilParisMidnight())}`;
 }
 
 function refreshDailyUI() {
   const today = getTodayKey();
-  dom.dailyDateLabel.textContent = formatFrenchDate(today);
+  state.currentDailyDateKey = today;
+
+  const formattedDate = formatFrenchDate(today);
+  dom.dailyDateLabel.textContent = formattedDate;
+  dom.dailyLeaderboardDate.textContent = formattedDate;
+  dom.summaryDailyLbDate.textContent = formattedDate;
 
   const stats = loadStats();
-  dom.streakCount.textContent = stats.streak;
+  dom.streakCount.textContent = String(stats.streak || 0);
+  syncDailyPseudoPreview();
+  updateDailyResetCountdown();
 
-  if (stats.lastDate === today && stats.lastScore !== null) {
-    dom.dailyStatusNote.textContent = `Déjà joué aujourd'hui : ${stats.lastScore}/10`;
+  const played = hasPlayedDailyToday();
+  const displayedScore =
+    state.dailyServerLockedDate === today && state.dailyServerScore !== null
+      ? state.dailyServerScore
+      : stats.lastDate === today
+      ? stats.lastScore
+      : null;
+
+  dom.startDailyBtn.disabled = played;
+  if (played) {
+    dom.startDailyBtn.textContent = "Déjà joué aujourd'hui ✅";
+    if (displayedScore !== null && displayedScore !== undefined) {
+      dom.dailyStatusNote.textContent = `Déjà joué aujourd'hui : ${displayedScore}/10 — Reviens après minuit (heure de Paris).`;
+    } else {
+      dom.dailyStatusNote.textContent =
+        "Tentative du jour déjà commencée — Reviens après minuit (heure de Paris).";
+    }
   } else {
-    dom.dailyStatusNote.textContent = "Nouveau tirage disponible !";
+    dom.startDailyBtn.textContent = "Jouer le défi du jour";
+    dom.dailyStatusNote.textContent = "Nouveau tirage disponible ! (1 tentative par jour)";
   }
+}
+
+function startDailyClock() {
+  clearInterval(state.dailyClockTimerId);
+  state.currentDailyDateKey = getTodayKey();
+  updateDailyResetCountdown();
+
+  state.dailyClockTimerId = setInterval(() => {
+    const nowKey = getTodayKey();
+    if (nowKey !== state.currentDailyDateKey) {
+      state.currentDailyDateKey = nowKey;
+      state.dailyServerLockedDate = null;
+      state.dailyServerScore = null;
+      state.dailyLeaderboard = [];
+      refreshDailyUI();
+      fetchDailyLeaderboard();
+    } else {
+      updateDailyResetCountdown();
+    }
+  }, 30000);
+}
+
+async function checkDailyAlreadyPlayedServer() {
+  try {
+    const client = getSupabaseClient();
+    const { data, error } = await client
+      .from("daily_scores")
+      .select("score, player_name, created_at")
+      .eq("play_date", getTodayKey())
+      .eq("player_uid", state.playerUid)
+      .maybeSingle();
+
+    if (error || !data) return null;
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+async function submitDailyScore(score) {
+  const maxScore = state.tracks.length * 2 || 10;
+  const clampedScore = Math.max(0, Math.min(maxScore, Math.round(Number(score) || 0)));
+
+  try {
+    const client = getSupabaseClient();
+    const { error } = await client.from("daily_scores").insert({
+      play_date: getTodayKey(),
+      player_uid: state.playerUid,
+      player_name: getPlayerPseudo(),
+      score: clampedScore,
+    });
+
+    if (error) {
+      if (isTableMissingError(error)) {
+        return {
+          ok: false,
+          warningMessage:
+            "Exécute le script SQL de la table daily_scores dans Supabase pour activer le classement.",
+        };
+      }
+      if (error.code === "23505") {
+        return {
+          ok: true,
+          warningMessage: "Ton score du jour est déjà enregistré dans le classement.",
+        };
+      }
+      console.warn("Erreur insert daily_scores:", error);
+      return {
+        ok: false,
+        warningMessage: "Score sauvegardé localement, mais l'envoi vers Supabase a échoué.",
+      };
+    }
+
+    return { ok: true, warningMessage: "" };
+  } catch {
+    return {
+      ok: false,
+      warningMessage: "Connexion Supabase indisponible — score enregistré en local.",
+    };
+  }
+}
+
+function buildDailyLbRowHtml(entry, rank, isMe) {
+  const medals = ["🥇", "🥈", "🥉"];
+  const rankDisplay = rank <= 3 ? medals[rank - 1] : `#${rank}`;
+  const timeStr = entry.created_at ? formatParisTime(entry.created_at) : "";
+  const rankClass = rank <= 3 ? `rank-${rank}` : "";
+
+  return `
+    <div class="daily-lb-row ${rankClass} ${isMe ? "is-me" : ""}">
+      <div class="daily-lb-left">
+        <span class="daily-lb-rank">${rankDisplay}</span>
+        <span class="daily-lb-name">${escapeHtml(entry.player_name || "Joueur")}${
+    isMe ? " (Toi)" : ""
+  }</span>
+      </div>
+      <div class="daily-lb-right">
+        ${timeStr ? `<span class="daily-lb-time">${escapeHtml(timeStr)}</span>` : ""}
+        <span class="daily-lb-score">${Number(entry.score)} / 10</span>
+      </div>
+    </div>
+  `;
+}
+
+function renderDailyLeaderboardInto(listEl, footerEl, statusEl, warningMessage = "") {
+  if (!listEl || !statusEl) return;
+
+  const entries = state.dailyLeaderboard || [];
+  statusEl.textContent = warningMessage || "";
+
+  if (entries.length === 0) {
+    listEl.innerHTML =
+      '<div class="public-rooms-empty">Aucun score enregistré aujourd\'hui. Sois le premier !</div>';
+    if (footerEl) {
+      footerEl.innerHTML = "";
+      footerEl.classList.add("hidden");
+    }
+    return;
+  }
+
+  const topEntries = entries.slice(0, 10);
+  listEl.innerHTML = topEntries
+    .map((entry, idx) =>
+      buildDailyLbRowHtml(entry, idx + 1, entry.player_uid === state.playerUid)
+    )
+    .join("");
+
+  if (footerEl) {
+    const myIdx = entries.findIndex((e) => e.player_uid === state.playerUid);
+    if (myIdx >= 10) {
+      footerEl.innerHTML = buildDailyLbRowHtml(entries[myIdx], myIdx + 1, true);
+      footerEl.classList.remove("hidden");
+    } else {
+      footerEl.innerHTML = "";
+      footerEl.classList.add("hidden");
+    }
+  }
+}
+
+let dailyLbFetchTimerId = null;
+function scheduleFetchDailyLeaderboard() {
+  clearTimeout(dailyLbFetchTimerId);
+  dailyLbFetchTimerId = setTimeout(() => {
+    fetchDailyLeaderboard();
+  }, 200);
+}
+
+async function fetchDailyLeaderboard(warningMessage = "") {
+  try {
+    const client = getSupabaseClient();
+    const today = getTodayKey();
+    const { data, error } = await client
+      .from("daily_scores")
+      .select("id, play_date, player_uid, player_name, score, created_at")
+      .eq("play_date", today)
+      .order("score", { ascending: false })
+      .order("created_at", { ascending: true })
+      .limit(100);
+
+    if (error) {
+      const msg = isTableMissingError(error)
+        ? "Exécute le script SQL de la table daily_scores dans Supabase pour activer le classement."
+        : warningMessage || "Impossible de charger le classement du jour pour l'instant.";
+      dom.dailyLeaderboardStatus.textContent = msg;
+      dom.summaryDailyLbStatus.textContent = msg;
+      dom.dailyLeaderboardList.innerHTML = "";
+      dom.summaryDailyLbList.innerHTML = "";
+      dom.dailyLeaderboardMe.classList.add("hidden");
+      dom.summaryDailyLbMe.classList.add("hidden");
+      return;
+    }
+
+    state.dailyLeaderboard = data || [];
+
+    const myEntry = state.dailyLeaderboard.find((e) => e.player_uid === state.playerUid);
+    if (myEntry) {
+      state.dailyServerLockedDate = today;
+      state.dailyServerScore = Number(myEntry.score);
+      const localStats = loadStats();
+      if (localStats.lastDate !== today || localStats.lastScore !== Number(myEntry.score)) {
+        saveDailyLocalRecord(myEntry.score, "completed");
+      }
+      refreshDailyUI();
+    }
+
+    renderDailyLeaderboardInto(
+      dom.dailyLeaderboardList,
+      dom.dailyLeaderboardMe,
+      dom.dailyLeaderboardStatus,
+      warningMessage
+    );
+    renderDailyLeaderboardInto(
+      dom.summaryDailyLbList,
+      dom.summaryDailyLbMe,
+      dom.summaryDailyLbStatus,
+      warningMessage
+    );
+  } catch {
+    const msg = warningMessage || "Connexion Supabase indisponible.";
+    dom.dailyLeaderboardStatus.textContent = msg;
+    dom.summaryDailyLbStatus.textContent = msg;
+  }
+}
+
+function initDailyLeaderboardRealtime() {
+  if (state.dailyLbChannel) return;
+  try {
+    const client = getSupabaseClient();
+    state.dailyLbChannel = client
+      .channel("blindtest-daily-scores-feed")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "daily_scores" },
+        () => {
+          scheduleFetchDailyLeaderboard();
+        }
+      )
+      .subscribe();
+  } catch {}
 }
 
 function copyShareSummary() {
@@ -2654,31 +3694,90 @@ function copyShareSummary() {
 /* ==========================================================================
    11. Événements & Initialisation
    ========================================================================== */
-// Configuration Supabase UI
-dom.toggleSbConfigBtn.addEventListener("click", () => {
-  dom.sbConfigPanel.classList.toggle("hidden");
-  const creds = getSupabaseCredentials();
-  dom.sbUrlInput.value = creds.url;
-  dom.sbKeyInput.value = creds.key;
-});
+function setHomeCreateVisibility(visibility) {
+  state.createVisibility = visibility === "public" ? "public" : "private";
+  const isPublic = state.createVisibility === "public";
 
-dom.saveSbConfigBtn.addEventListener("click", () => {
-  const url = dom.sbUrlInput.value.trim();
-  const key = dom.sbKeyInput.value.trim();
-  if (!url || !key) {
-    dom.sbConfigStatus.textContent = "Renseigne bien les deux champs.";
-    return;
+  dom.visPrivateBtn.classList.toggle("active", !isPublic);
+  dom.visPublicBtn.classList.toggle("active", isPublic);
+  dom.createRoomBtn.textContent = isPublic
+    ? "Créer un salon public"
+    : "Créer un salon privé";
+}
+
+// Accueil : pseudo, visibilité, limite de joueurs & salons publics
+dom.mpPseudoInput.addEventListener("input", () => {
+  const raw = dom.mpPseudoInput.value.trim();
+  if (raw) {
+    localStorage.setItem(CONFIG.PSEUDO_STORAGE_KEY, raw.slice(0, 20));
+  } else {
+    localStorage.removeItem(CONFIG.PSEUDO_STORAGE_KEY);
   }
-  localStorage.setItem(CONFIG.SB_CONFIG_STORAGE_KEY, JSON.stringify({ url, key }));
-  dom.sbConfigStatus.textContent = "✅ Clés Supabase enregistrées en local !";
+  syncDailyPseudoPreview();
 });
 
-// Multijoueur : création & connexion
+[dom.visPrivateBtn, dom.visPublicBtn].forEach((btn) => {
+  btn.addEventListener("click", () => {
+    setHomeCreateVisibility(btn.dataset.visibility);
+  });
+});
+
+dom.mpMaxPlayersInput.addEventListener("input", () => {
+  const val = clampMaxPlayers(dom.mpMaxPlayersInput.value);
+  state.createMaxPlayers = val;
+  dom.mpMaxPlayersValue.textContent = String(val);
+});
+
+dom.roomCodeInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    joinMultiplayerRoom();
+  }
+});
+
 dom.createRoomBtn.addEventListener("click", createMultiplayerRoom);
 dom.joinRoomBtn.addEventListener("click", joinMultiplayerRoom);
+dom.refreshPublicRoomsBtn.addEventListener("click", fetchPublicRooms);
+dom.refreshDailyLbBtn.addEventListener("click", () => fetchDailyLeaderboard());
+
+// Lobby : lancement & paramètres (hôte uniquement)
 dom.lobbyStartBtn.addEventListener("click", hostStartMultiplayerMatch);
 
-// Paramètres de partie dans le lobby (hôte uniquement)
+[dom.lobbyVisPrivateBtn, dom.lobbyVisPublicBtn].forEach((btn) => {
+  btn.addEventListener("click", () => {
+    if (!state.mp.isHost) return;
+    const isPublic = btn.dataset.lobbyVisibility === "public";
+    if (Boolean(state.mp.settings.isPublic) === isPublic) return;
+    dom.lobbyStartError.textContent = "";
+    state.mp.settings.isPublic = isPublic;
+    hostSyncSettings();
+  });
+});
+
+let lobbyMaxPlayersSyncTimerId = null;
+dom.lobbyMaxPlayersInput.addEventListener("input", () => {
+  if (!state.mp.isHost) return;
+  const connectedCount = Math.max(CONFIG.MIN_PLAYERS, getLobbyAcceptedPlayers().length);
+  const requested = clampMaxPlayers(dom.lobbyMaxPlayersInput.value);
+  const applied = Math.max(connectedCount, requested);
+
+  if (requested < connectedCount) {
+    dom.lobbyMaxPlayersInput.value = String(applied);
+    dom.lobbyMaxPlayersHint.textContent = `Minimum ${connectedCount} joueurs (déjà connectés dans le salon).`;
+  } else {
+    dom.lobbyMaxPlayersHint.textContent = "";
+  }
+
+  state.mp.settings.maxPlayers = applied;
+  dom.lobbyMaxPlayersValue.textContent = String(applied);
+  dom.lobbyMaxPlayersDisplay.textContent = String(applied);
+
+  clearTimeout(lobbyMaxPlayersSyncTimerId);
+  lobbyMaxPlayersSyncTimerId = setTimeout(() => {
+    hostSyncSettings();
+  }, 180);
+});
+
 [dom.diffHardBtn, dom.diffEasyBtn].forEach((btn) => {
   btn.addEventListener("click", () => {
     if (!state.mp.isHost) return;
@@ -2741,12 +3840,14 @@ dom.leaveRoomBtn.addEventListener("click", async () => {
   stopAllTimersAndAudio();
   await leaveMultiplayerRoom();
   switchScreen(dom.homeScreen);
+  scheduleFetchPublicRooms();
 });
 
 dom.mpReplayLobbyBtn.addEventListener("click", () => {
   if (state.mp.isHost) {
     sendBroadcast({ type: "RETURN_LOBBY" });
   } else {
+    state.mp.inActiveMatch = false;
     renderLobbySettings();
     renderLobbyPlayers();
     switchScreen(dom.lobbyScreen);
@@ -2790,10 +3891,17 @@ dom.replayClipBtn.addEventListener("click", () => {
   dom.audioPlayer.play().catch(() => {});
 });
 
+dom.audioPlayer.addEventListener("ended", () => {
+  dom.equalizer.classList.remove("playing");
+});
+
 async function returnHome() {
   stopAllTimersAndAudio();
   await leaveMultiplayerRoom();
   switchScreen(dom.homeScreen);
+  refreshDailyUI();
+  scheduleFetchPublicRooms();
+  scheduleFetchDailyLeaderboard();
 }
 
 dom.logoBtn.addEventListener("click", returnHome);
@@ -2813,7 +3921,46 @@ dom.muteBtn.addEventListener("click", () => {
   dom.muteBtn.textContent = dom.audioPlayer.muted ? "🔇" : "🔊";
 });
 
+// Nettoyage rapide si l'hôte ferme ou recharge l'onglet
+function handlePageUnload() {
+  if (state.mp.isHost && state.mp.roomCode) {
+    deletePublicRoomKeepalive(state.mp.roomCode, state.mp.playerId);
+  }
+}
+window.addEventListener("pagehide", handlePageUnload);
+window.addEventListener("beforeunload", handlePageUnload);
+
 // Initialisation
+state.playerUid = getOrCreatePlayerUid();
+
 const savedPseudo = localStorage.getItem(CONFIG.PSEUDO_STORAGE_KEY);
 if (savedPseudo) dom.mpPseudoInput.value = savedPseudo;
+
+setHomeCreateVisibility("private");
+state.createMaxPlayers = clampMaxPlayers(dom.mpMaxPlayersInput.value);
+dom.mpMaxPlayersValue.textContent = String(state.createMaxPlayers);
+
 refreshDailyUI();
+startDailyClock();
+fetchDailyLeaderboard();
+initDailyLeaderboardRealtime();
+
+fetchPublicRooms();
+initPublicRoomsRealtime();
+
+clearInterval(state.publicRoomsRefreshTimerId);
+state.publicRoomsRefreshTimerId = setInterval(() => {
+  if (dom.homeScreen.classList.contains("active")) {
+    fetchPublicRooms();
+  }
+}, 20000);
+
+// Vérification silencieuse côté serveur au chargement pour verrouiller l'essai quotidien même si localStorage a été vidé
+checkDailyAlreadyPlayedServer().then((serverEntry) => {
+  if (serverEntry) {
+    state.dailyServerLockedDate = getTodayKey();
+    state.dailyServerScore = Number(serverEntry.score);
+    saveDailyLocalRecord(serverEntry.score, "completed");
+    refreshDailyUI();
+  }
+});
