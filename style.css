@@ -775,6 +775,13 @@ body {
   box-shadow: var(--shadow-card);
 }
 
+/* Quand la réponse s'affiche, elle remplace les propositions et la bannière d'attente */
+.player-card:has(#reveal-card:not(.hidden)) #guess-form,
+.player-card:has(#reveal-card:not(.hidden)) #kahoot-choices,
+.player-card:has(#reveal-card:not(.hidden)) #waiting-players-banner {
+  display: none !important;
+}
+
 .scoreboard-card {
   background: var(--bg-card);
   border: 1px solid var(--border-subtle);
@@ -862,6 +869,11 @@ body {
   100% { height: 30px; }
 }
 
+@keyframes eqBounceMobile {
+  0% { height: 4px; }
+  100% { height: 18px; }
+}
+
 .timer-display {
   font-size: 1.8rem;
   font-weight: 800;
@@ -927,6 +939,13 @@ body {
   font-size: 0.92rem;
   border: 1px solid var(--border-subtle);
   transition: all 0.2s ease;
+  min-width: 0;
+}
+
+.guess-badge span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .guess-badge.pending {
@@ -1178,29 +1197,32 @@ body {
   border-top: 1px solid var(--border-subtle);
 }
 
-/* Carte de révélation avec décompte 5, 4, 3, 2, 1 */
+/* Carte de révélation intégrée à la place des propositions */
 .reveal-card {
-  margin-top: 18px;
-  background: var(--bg-card);
-  border: 1px solid rgba(124, 92, 255, 0.45);
-  border-radius: var(--radius-lg);
-  padding: 18px 20px;
+  margin-top: 0;
+  background: rgba(13, 19, 34, 0.85);
+  border: 1px solid rgba(124, 92, 255, 0.48);
+  border-radius: var(--radius-md);
+  padding: 20px;
   display: flex;
   align-items: center;
   gap: 18px;
-  box-shadow: var(--shadow-card);
   animation: fadeIn 0.25s ease;
 }
 
 .reveal-cover {
-  width: 76px;
-  height: 76px;
+  width: 84px;
+  height: 84px;
   border-radius: var(--radius-md);
   object-fit: cover;
   background: #1e293b;
+  flex-shrink: 0;
 }
 
-.reveal-info { flex: 1; }
+.reveal-info {
+  flex: 1;
+  min-width: 0;
+}
 
 .reveal-status {
   display: inline-block;
@@ -1212,8 +1234,17 @@ body {
   margin-bottom: 4px;
 }
 
-.reveal-info h3 { font-size: 1.15rem; font-weight: 800; }
-.reveal-info p { color: var(--text-secondary); font-size: 0.95rem; }
+.reveal-info h3 {
+  font-size: 1.2rem;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.reveal-info p {
+  color: var(--text-secondary);
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+}
 
 .next-countdown-box {
   display: flex;
@@ -1226,6 +1257,7 @@ body {
   padding: 10px 18px;
   min-width: 145px;
   text-align: center;
+  flex-shrink: 0;
 }
 
 .next-countdown-box span {
@@ -1337,25 +1369,6 @@ body {
   justify-content: center;
   gap: 12px;
   flex-wrap: wrap;
-}
-
-@media (max-width: 780px) {
-  .game-layout.multiplayer {
-    grid-template-columns: 1fr;
-  }
-  .mp-setup-grid,
-  .lobby-settings-grid,
-  .lobby-source-row {
-    grid-template-columns: 1fr;
-  }
-}
-
-@media (max-width: 600px) {
-  .guess-badges { grid-template-columns: 1fr; }
-  .reveal-card { flex-direction: column; text-align: center; }
-  .guess-form { flex-direction: column; }
-  .kahoot-grid { grid-template-columns: 1fr; }
-  .kahoot-btn { min-height: 52px; }
 }
 
 /* ==========================================================================
@@ -1669,6 +1682,413 @@ body {
   font-size: 1rem;
   font-weight: 800;
   margin-bottom: 4px;
+}
+
+/* ==========================================================================
+   Responsive : Téléphone (tout l'écran de jeu visible sans défiler)
+   ========================================================================== */
+@media (max-width: 780px) {
+  .mp-setup-grid,
+  .lobby-settings-grid,
+  .lobby-source-row {
+    grid-template-columns: 1fr;
+  }
+
+  /* Écran de jeu verrouillé à la hauteur exacte du téléphone */
+  .app-shell:has(#game-screen.active),
+  body.is-game-screen .app-shell {
+    height: 100vh;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 6px 8px max(8px, env(safe-area-inset-bottom));
+  }
+
+  .app-shell:has(#game-screen.active) .topbar,
+  body.is-game-screen .topbar {
+    flex-shrink: 0;
+    margin-bottom: 6px;
+    padding-bottom: 6px;
+  }
+
+  .app-shell:has(#game-screen.active) .brand,
+  body.is-game-screen .brand {
+    font-size: 0.96rem;
+    gap: 6px;
+  }
+
+  .app-shell:has(#game-screen.active) .brand-icon,
+  body.is-game-screen .brand-icon {
+    font-size: 1.15rem;
+  }
+
+  .app-shell:has(#game-screen.active) .topbar-controls,
+  body.is-game-screen .topbar-controls {
+    gap: 8px;
+  }
+
+  .app-shell:has(#game-screen.active) .volume-control,
+  body.is-game-screen .volume-control {
+    padding: 3px 8px;
+    gap: 4px;
+  }
+
+  .app-shell:has(#game-screen.active) #volume-slider,
+  body.is-game-screen #volume-slider {
+    width: 48px;
+  }
+
+  .app-shell:has(#game-screen.active) .streak-badge,
+  body.is-game-screen .streak-badge {
+    font-size: 0.78rem;
+    padding: 3px 8px;
+  }
+
+  #game-screen.active {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .game-header {
+    flex-shrink: 0;
+    flex-wrap: nowrap;
+    margin-bottom: 6px;
+    gap: 6px;
+  }
+
+  .round-pill {
+    flex: 1;
+    min-width: 0;
+    padding: 4px 10px;
+    font-size: 0.72rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .score-pill {
+    flex-shrink: 0;
+    padding: 4px 10px;
+    font-size: 0.72rem;
+    white-space: nowrap;
+  }
+
+  .sep {
+    margin: 0 4px;
+  }
+
+  .game-layout,
+  .game-layout.multiplayer {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    gap: 6px;
+  }
+
+  .game-main-col {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .player-card {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    gap: 6px;
+    padding: 9px 10px 8px;
+    border-radius: 14px;
+    overflow: hidden;
+  }
+
+  .visualizer-wrapper {
+    flex-shrink: 0;
+    margin-bottom: 0;
+  }
+
+  .equalizer {
+    height: 18px;
+    gap: 3px;
+  }
+
+  .equalizer span {
+    width: 4px;
+    height: 5px;
+  }
+
+  .equalizer.playing span {
+    animation-name: eqBounceMobile;
+  }
+
+  .timer-display {
+    font-size: 1.25rem;
+    line-height: 1;
+  }
+
+  .timer-display small {
+    font-size: 0.78rem;
+  }
+
+  .progress-track {
+    flex-shrink: 0;
+    height: 5px;
+    margin-bottom: 0;
+  }
+
+  .same-room-banner {
+    flex-shrink: 0;
+    padding: 4px 8px;
+    font-size: 0.68rem;
+    line-height: 1.2;
+    margin-bottom: 0;
+  }
+
+  /* Badges Artiste / Titre toujours sur une seule ligne (2 colonnes) */
+  .guess-badges {
+    flex-shrink: 0;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    margin-bottom: 0;
+  }
+
+  .guess-badge {
+    padding: 5px 8px;
+    gap: 5px;
+    font-size: 0.74rem;
+    border-radius: 10px;
+  }
+
+  .waiting-players-banner {
+    flex-shrink: 0;
+    padding: 5px 10px;
+    font-size: 0.74rem;
+    margin-bottom: 0;
+  }
+
+  .waiting-countdown {
+    padding: 2px 8px;
+    font-size: 0.76rem;
+  }
+
+  /* Saisie libre compacte sur une ligne */
+  .guess-form {
+    flex-shrink: 0;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    margin: auto 0;
+  }
+
+  .guess-input {
+    min-width: 0;
+    padding: 10px 11px;
+    font-size: 0.92rem;
+  }
+
+  #submit-guess-btn {
+    flex-shrink: 0;
+    padding: 10px 14px;
+    font-size: 0.86rem;
+  }
+
+  /* QCM Kahoot : 2 grilles 2x2 adaptées à la hauteur disponible */
+  .kahoot-choices {
+    flex: 1;
+    min-height: 0;
+    gap: 6px;
+  }
+
+  .kahoot-group {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 6px 7px;
+    border-radius: 10px;
+  }
+
+  .kahoot-group-header {
+    flex-shrink: 0;
+    font-size: 0.74rem;
+    margin-bottom: 4px;
+  }
+
+  .kahoot-status-pill {
+    font-size: 0.66rem;
+    padding: 1px 7px;
+  }
+
+  .kahoot-grid {
+    flex: 1;
+    min-height: 0;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr 1fr;
+    gap: 6px;
+  }
+
+  .kahoot-btn {
+    min-height: 0;
+    height: 100%;
+    padding: 5px 7px;
+    gap: 5px;
+    border-radius: 9px;
+    font-size: 0.76rem;
+    line-height: 1.15;
+    overflow: hidden;
+  }
+
+  .kahoot-btn.opt-0 { box-shadow: 0 2px 0 var(--kahoot-red-shadow); }
+  .kahoot-btn.opt-1 { box-shadow: 0 2px 0 var(--kahoot-blue-shadow); }
+  .kahoot-btn.opt-2 { box-shadow: 0 2px 0 var(--kahoot-yellow-shadow); }
+  .kahoot-btn.opt-3 { box-shadow: 0 2px 0 var(--kahoot-green-shadow); }
+
+  .kahoot-shape {
+    width: 20px;
+    height: 20px;
+    border-radius: 5px;
+    font-size: 0.7rem;
+  }
+
+  .kahoot-label {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .kahoot-result-icon {
+    font-size: 0.85rem;
+  }
+
+  /* Carte de révélation à la place des propositions sur téléphone */
+  .reveal-card {
+    flex: 1;
+    min-height: 0;
+    flex-direction: column;
+    justify-content: center;
+    text-align: center;
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .reveal-cover {
+    width: clamp(64px, 16dvh, 118px);
+    height: clamp(64px, 16dvh, 118px);
+  }
+
+  .reveal-info {
+    flex: 0 0 auto;
+  }
+
+  .reveal-status {
+    font-size: 0.7rem;
+    margin-bottom: 2px;
+  }
+
+  .reveal-info h3 {
+    font-size: 1.05rem;
+    line-height: 1.2;
+  }
+
+  .reveal-info p {
+    font-size: 0.86rem;
+  }
+
+  .next-countdown-box {
+    flex-direction: row;
+    gap: 8px;
+    min-width: 0;
+    padding: 5px 16px;
+    border-radius: 999px;
+  }
+
+  .next-countdown-box span {
+    font-size: 0.74rem;
+  }
+
+  .next-countdown-box strong {
+    font-size: 1.2rem;
+  }
+
+  .feedback-message {
+    flex-shrink: 0;
+    min-height: 16px;
+    margin-top: 0;
+    font-size: 0.74rem;
+    line-height: 1.2;
+    text-align: center;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .game-actions {
+    flex-shrink: 0;
+    margin-top: 0;
+    padding-top: 6px;
+    gap: 8px;
+    justify-content: space-between;
+  }
+
+  .game-actions .btn {
+    flex: 1;
+    padding: 6px 8px;
+    font-size: 0.76rem;
+  }
+
+  /* Classement en direct transformé en bandeau compact en bas */
+  .scoreboard-card {
+    flex-shrink: 0;
+    align-self: stretch;
+    padding: 5px 8px;
+    border-radius: 12px;
+  }
+
+  .scoreboard-card h3 {
+    display: none;
+  }
+
+  .scoreboard-list {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 6px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .scoreboard-list::before {
+    content: "🏆";
+    display: inline-flex;
+    align-items: center;
+    font-size: 0.9rem;
+    flex-shrink: 0;
+  }
+
+  .scoreboard-row {
+    flex-shrink: 0;
+    padding: 4px 9px;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    gap: 5px;
+    max-width: 150px;
+  }
+
+  .scoreboard-name {
+    max-width: 74px;
+  }
+
+  .scoreboard-meta {
+    gap: 3px;
+    white-space: nowrap;
+  }
 }
 
 @media (max-width: 600px) {
