@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Blindtest.js — Solo & Multijoueur Supabase</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -443,7 +443,7 @@
       </div>
 
       <div id="game-layout" class="game-layout">
-        <!-- Colonne principale : Lecteur & Saisie / QCM -->
+        <!-- Colonne principale : Lecteur & Saisie / QCM / Révélation -->
         <div class="game-main-col">
           <div class="player-card">
             <div class="visualizer-wrapper">
@@ -514,6 +514,20 @@
               </div>
             </div>
 
+            <!-- Carte de révélation : remplace les propositions à la fin de la manche -->
+            <div id="reveal-card" class="reveal-card hidden">
+              <img id="reveal-cover" class="reveal-cover" src="" alt="Pochette d'album" />
+              <div class="reveal-info">
+                <span id="reveal-status" class="reveal-status">Temps écoulé !</span>
+                <h3 id="reveal-title">Titre du morceau</h3>
+                <p id="reveal-artist">Nom de l'artiste</p>
+              </div>
+              <div class="next-countdown-box" aria-live="polite">
+                <span id="next-countdown-label">Prochain titre dans</span>
+                <strong id="next-countdown-number">5</strong>
+              </div>
+            </div>
+
             <div id="feedback-message" class="feedback-message" aria-live="polite"></div>
 
             <div class="game-actions">
@@ -521,23 +535,9 @@
               <button id="skip-btn" class="btn btn-ghost" type="button">Passer ⏭</button>
             </div>
           </div>
-
-          <!-- Carte de révélation automatique avec décompte 5, 4, 3, 2, 1 -->
-          <div id="reveal-card" class="reveal-card hidden">
-            <img id="reveal-cover" class="reveal-cover" src="" alt="Pochette d'album" />
-            <div class="reveal-info">
-              <span id="reveal-status" class="reveal-status">Temps écoulé !</span>
-              <h3 id="reveal-title">Titre du morceau</h3>
-              <p id="reveal-artist">Nom de l'artiste</p>
-            </div>
-            <div class="next-countdown-box" aria-live="polite">
-              <span id="next-countdown-label">Prochain titre dans</span>
-              <strong id="next-countdown-number">5</strong>
-            </div>
-          </div>
         </div>
 
-        <!-- Colonne latérale : Classement en direct (Multijoueur uniquement) -->
+        <!-- Colonne latérale (bureau) / Bandeau compact en bas (téléphone) -->
         <aside id="mp-scoreboard-card" class="scoreboard-card hidden">
           <h3>🏆 Classement en direct</h3>
           <div id="mp-scoreboard-list" class="scoreboard-list"></div>
