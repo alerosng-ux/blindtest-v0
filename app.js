@@ -1215,6 +1215,7 @@ function switchScreen(screenEl) {
     el.classList.remove("active")
   );
   screenEl.classList.add("active");
+  document.body.classList.toggle("is-game-screen", screenEl === dom.gameScreen);
 }
 
 function setLoading(isLoading, message = "Chargement des extraits depuis Deezer...") {
@@ -1573,6 +1574,8 @@ function startSoloRound() {
   dom.submitGuessBtn.disabled = false;
   dom.feedbackMessage.textContent = "";
   dom.feedbackMessage.className = "feedback-message";
+  dom.guessForm.classList.remove("hidden");
+  dom.kahootChoices.classList.add("hidden");
   dom.revealCard.classList.add("hidden");
   dom.skipBtn.disabled = false;
   dom.skipBtn.textContent = "Passer ⏭";
@@ -1642,6 +1645,9 @@ function resolveSoloRound(statusMessage) {
   dom.revealStatus.textContent = statusMessage;
   dom.revealTitle.textContent = track.title;
   dom.revealArtist.textContent = track.artist.name;
+  dom.waitingPlayersBanner.classList.add("hidden");
+  dom.guessForm.classList.add("hidden");
+  dom.kahootChoices.classList.add("hidden");
   dom.revealCard.classList.remove("hidden");
 
   state.history.push({
@@ -2257,7 +2263,7 @@ async function joinSupabaseChannel(roomCode, isHost) {
             }
           }
         }
-         } else if (!state.mp.inActiveMatch) {
+      } else if (!state.mp.inActiveMatch) {
         const hostEntry = list.find((p) => p.isHost);
         if (hostEntry) {
           const waitText = dom.lobbyGuestWait?.querySelector(".subtitle");
@@ -2971,6 +2977,8 @@ function handleMultiplayerEvent(payload) {
       dom.revealStatus.textContent = payload.statusMessage;
       dom.revealTitle.textContent = payload.title;
       dom.revealArtist.textContent = payload.artist;
+      dom.guessForm.classList.add("hidden");
+      dom.kahootChoices.classList.add("hidden");
       dom.revealCard.classList.remove("hidden");
 
       state.history.push({
